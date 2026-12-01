@@ -1,0 +1,338 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Calendar,
+  Clock,
+  MapPin,
+  User,
+  Copy,
+  Check,
+  Send,
+  Maximize2,
+  Film,
+  Image as ImageIcon,
+} from 'lucide-react';
+import type { EventTypeItem, MediaItem, SecurityEvent } from '../types';
+import {
+  buildWhatsappSummary,
+  formatDisplayDate,
+  getEventTypeMeta,
+  isVideoMedia,
+} from '../utils';
+
+interface EventDetailModalProps {
+  event: SecurityEvent | null;
+  eventTypes: EventTypeItem[];
+  onClose: () => void;
+}
+
+export const EventDetailModal: React.FC<EventDetailModalProps> = ({
+  event,
+  eventTypes,
+  onClose,
+}) => {
+  const [copied, setCopied] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  if (!event) return null;
+
+  const meta = getEventTypeMeta(event.Event_Type, eventTypes);
+  const summaryText = buildWhatsappSummary(event);
+  const images = event.Media_JSON.filter((m) => !isVideoMedia(m));
+  const videos = event.Media_JSON.filter((m) => isVideoMedia(m));
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handleWhatsappShare = () => {
+    const url = `https://wa.me/?text=${encodeURIComponent(summaryText)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const getImageThumb = (m: MediaItem) => m.thumbnailUrl || m.url || m.embedUrl || '';
+  const getImageFull = (m: MediaItem) => m.url || m.thumbnailUrl || m.embedUrl || '';
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-[1200] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        onClick={onClose}
+      >
+        <div
+          className="hud-card w-full sm:max-w-2xl max-h-[92vh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div
+            className="px-5 py-4 flex items-center justify-between border-b"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className="w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0 border"
+                style={{
+                  backgroundColor: `${meta.color}22`,
+                  borderColor: `${meta.color}66`,
+                }}
+              >
+                {meta.icon}
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold truncate">{event.Event_Type}</h3>
+                <div
+                  className="flex flex-wrap items-center gap-3 text-xs mt-0.5"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  <span className="inline-flex items-center gap-1 font-mono-num">
+                    <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                    {formatDisplayDate(event.Event_Date)}
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono-num">
+                    <Clock className="w-3.5 h-3.5 text-sky-400" />
+                    {event.Event_Time}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-lg hover:bg-slate-500/15 transition cursor-pointer"
+              aria-label="סגור"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Body */}
+          <div className="p-5 overflow-y-auto space-y-4">
+            {/* Location & Reporter */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    מיקום
+                  </div>
+                  <div className="text-sm font-semibold break-words">
+                    {event.Location_Name || 'ללא שם מיקום'}
+                  </div>
+                  <div
+                    className="text-[11px] font-mono-num mt-0.5"
+                    style={{ color: 'var(--text-muted)' }}
+                  >
+                    {event.Lat.toFixed(5)}, {event.Lng.toFixed(5)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
+                <User className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    מדווח
+                  </div>
+                  <div className="text-sm font-semibold break-words">
+                    {event.Reporter_Name || 'לא צוין'}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Investigation details */}
+            <div className="space-y-2.5">
+              <DetailBlock label="זוהה" value={event.Identified} />
+              <DetailBlock label="מה נעשה" value={event.Actions_Taken} />
+              <DetailBlock label="כוחות מעורבים" value={event.Forces_Involved} />
+              <DetailBlock label="הערות נוספות" value={event.Notes} />
+            </div>
+
+            {/* Media Gallery */}
+            {event.Media_JSON.length > 0 && (
+              <div className="space-y-3 pt-2">
+                <h4 className="text-sm font-bold flex items-center gap-2">
+                  <span>מדיה מצורפת ({event.Media_JSON.length})</span>
+                </h4>
+
+                {/* Images */}
+                {images.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div
+                      className="text-xs flex items-center gap-1.5"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>תמונות (לחץ להגדלה)</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {images.map((m, idx) => {
+                        const thumb = getImageThumb(m);
+                        const full = getImageFull(m);
+                        return (
+                          <button
+                            key={m.id || idx}
+                            type="button"
+                            onClick={() => full && setLightboxUrl(full)}
+                            className="group relative aspect-video rounded-xl overflow-hidden hud-elevated cursor-pointer"
+                          >
+                            <img
+                              src={thumb}
+                              alt={m.name || `תמונה ${idx + 1}`}
+                              className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                              loading="lazy"
+                            />
+                            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition flex items-center justify-center">
+                              <Maximize2 className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Videos */}
+                {videos.length > 0 && (
+                  <div className="space-y-2">
+                    <div
+                      className="text-xs flex items-center gap-1.5"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      <Film className="w-3.5 h-3.5" />
+                      <span>סרטונים</span>
+                    </div>
+                    <div className="space-y-3">
+                      {videos.map((m, idx) => (
+                        <div
+                          key={m.id || idx}
+                          className="rounded-xl overflow-hidden hud-elevated border"
+                          style={{ borderColor: 'var(--border-color)' }}
+                        >
+                          {m.embedUrl ? (
+                            <iframe
+                              src={m.embedUrl}
+                              title={m.name || `וידאו ${idx + 1}`}
+                              className="w-full aspect-video bg-black"
+                              allow="autoplay; fullscreen"
+                              allowFullScreen
+                            />
+                          ) : m.url ? (
+                            <video
+                              src={m.url}
+                              controls
+                              playsInline
+                              className="w-full aspect-video bg-black"
+                            />
+                          ) : (
+                            <div className="p-4 text-xs text-center text-slate-400">
+                              קובץ וידאו אינו זמין להשמעה ישירה
+                            </div>
+                          )}
+                          {m.name && (
+                            <div
+                              className="px-3 py-1.5 text-xs truncate"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {m.name}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Footer Quick Actions */}
+          <div
+            className="px-5 py-3.5 border-t flex flex-wrap items-center gap-2.5 justify-between"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopySummary}
+                className="px-3.5 py-2 rounded-xl hud-elevated hover:border-sky-400/50 text-sm font-medium flex items-center gap-2 transition cursor-pointer"
+              >
+                {copied ? (
+                  <>
+                    <Check className="w-4 h-4 text-emerald-400" />
+                    <span className="text-emerald-400">הועתק!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-4 h-4 text-sky-400" />
+                    <span>העתק סיכום</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleWhatsappShare}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold flex items-center gap-2 transition cursor-pointer"
+              >
+                <Send className="w-4 h-4" />
+                <span>שלח שוב בווצאפ</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-sm font-medium hover:bg-slate-500/15 transition cursor-pointer"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              סגור
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Lightbox */}
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[1300] bg-black/92 flex items-center justify-center p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 left-4 p-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+            aria-label="סגור תצוגה מוגדלת"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="תצוגה מוגדלת"
+            className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
+    </>
+  );
+};
+
+const DetailBlock: React.FC<{ label: string; value: string }> = ({ label, value }) => {
+  if (!value) return null;
+  return (
+    <div className="hud-elevated rounded-xl p-3">
+      <div className="text-xs font-medium mb-1" style={{ color: 'var(--text-muted)' }}>
+        {label}
+      </div>
+      <div className="text-sm whitespace-pre-wrap leading-relaxed">{value}</div>
+    </div>
+  );
+};
