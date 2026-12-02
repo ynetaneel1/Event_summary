@@ -51,41 +51,43 @@
 /* Tactical HUD Theme Tokens */
 .theme-dark {
   color-scheme: dark;
-  --bg-primary: #060a11;
-  --bg-secondary: #0c1421;
-  --bg-elevated: #121d2f;
-  --bg-glass: rgba(12, 20, 33, 0.86);
-  --bg-input: #09101a;
-  --border-color: rgba(56, 189, 248, 0.24);
+  --bg-primary: #050910;
+  --bg-secondary: #0b1320;
+  --bg-elevated: #111c2e;
+  --bg-glass: rgba(8, 14, 25, 0.78);
+  --bg-input: #080f19;
+  --border-color: rgba(56, 189, 248, 0.26);
   --border-subtle: rgba(148, 163, 184, 0.14);
   --text-primary: #f1f5f9;
   --text-secondary: #94a3b8;
   --text-muted: #64748b;
   --accent: #38bdf8;
   --accent-strong: #0ea5e9;
-  --accent-soft: rgba(56, 189, 248, 0.14);
-  --hud-glow: 0 0 24px rgba(56, 189, 248, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --hud-shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --accent-soft: rgba(56, 189, 248, 0.16);
+  --hud-glow: 0 0 24px rgba(56, 189, 248, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --hud-shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.65);
+  --reticle-color: rgba(56, 189, 248, 0.65);
   accent-color: #38bdf8;
 }
 
 .theme-light {
   color-scheme: light;
-  --bg-primary: #eef2f6;
+  --bg-primary: #eaf0f6;
   --bg-secondary: #ffffff;
   --bg-elevated: #f8fafc;
-  --bg-glass: rgba(255, 255, 255, 0.9);
+  --bg-glass: rgba(255, 255, 255, 0.86);
   --bg-input: #ffffff;
-  --border-color: rgba(15, 23, 42, 0.15);
+  --border-color: rgba(2, 132, 199, 0.22);
   --border-subtle: rgba(15, 23, 42, 0.08);
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
   --accent: #0284c7;
   --accent-strong: #0369a1;
-  --accent-soft: rgba(2, 132, 199, 0.1);
-  --hud-glow: 0 4px 18px rgba(15, 23, 42, 0.06);
-  --hud-shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
+  --accent-soft: rgba(2, 132, 199, 0.12);
+  --hud-glow: 0 6px 22px rgba(15, 23, 42, 0.08);
+  --hud-shadow-lg: 0 18px 44px rgba(15, 23, 42, 0.16);
+  --reticle-color: rgba(2, 132, 199, 0.65);
   accent-color: #0284c7;
 }
 
@@ -107,9 +109,47 @@
 
 .hud-glass {
   background-color: var(--bg-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(16px) saturate(140%);
+  -webkit-backdrop-filter: blur(16px) saturate(140%);
   border-color: var(--border-color);
+}
+
+.hud-glass-panel {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid var(--border-color);
+  box-shadow: var(--hud-shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* Precision HUD Corner Reticle Brackets */
+.hud-reticle {
+  position: relative;
+}
+
+.hud-reticle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  padding: 1px;
+  background:
+    linear-gradient(to right, var(--reticle-color) 12px, transparent 12px) top left / 14px 2px no-repeat,
+    linear-gradient(to bottom, var(--reticle-color) 12px, transparent 12px) top left / 2px 14px no-repeat,
+    linear-gradient(to left, var(--reticle-color) 12px, transparent 12px) top right / 14px 2px no-repeat,
+    linear-gradient(to bottom, var(--reticle-color) 12px, transparent 12px) top right / 2px 14px no-repeat,
+    linear-gradient(to right, var(--reticle-color) 12px, transparent 12px) bottom left / 14px 2px no-repeat,
+    linear-gradient(to top, var(--reticle-color) 12px, transparent 12px) bottom left / 2px 14px no-repeat,
+    linear-gradient(to left, var(--reticle-color) 12px, transparent 12px) bottom right / 14px 2px no-repeat,
+    linear-gradient(to top, var(--reticle-color) 12px, transparent 12px) bottom right / 2px 14px no-repeat;
+  z-index: 45;
+}
+
+/* Peripheral satellite vignette so floating HUD panels pop */
+.hud-map-vignette {
+  pointer-events: none;
+  background: radial-gradient(circle at center, transparent 58%, rgba(4, 8, 16, 0.42) 100%);
 }
 
 .hud-input {
@@ -141,7 +181,16 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactical pulse for live status */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Tactical pulse for live status & active map markers */
 @keyframes hud-pulse {
   0%, 100% {
     opacity: 1;
@@ -153,12 +202,28 @@
   }
 }
 
+@keyframes radar-sweep-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
 .hud-live-dot {
   animation: hud-pulse 2.2s ease-in-out infinite;
 }
 
+.hud-marker-ring {
+  animation: radar-sweep-ring 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .hud-live-dot {
+  .hud-live-dot,
+  .hud-marker-ring {
     animation: none;
   }
 }
@@ -166,7 +231,26 @@
 /* Leaflet RTL & Marker overrides */
 .leaflet-container {
   font-family: var(--font-sans) !important;
-  background: #0b1220;
+  background: #070d18;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid var(--border-color) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--hud-shadow-lg) !important;
+}
+
+.leaflet-control-zoom a {
+  background-color: var(--bg-glass) !important;
+  backdrop-filter: blur(12px);
+  color: var(--text-primary) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+.leaflet-control-zoom a:hover {
+  background-color: var(--accent-soft) !important;
+  color: var(--accent) !important;
 }
 
 .custom-div-icon {
