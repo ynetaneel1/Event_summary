@@ -437,116 +437,127 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     );
   }
 
+  const quickTypes = useMemo(() => eventTypes.slice(0, 6), [eventTypes]);
+
   return (
-    <form onSubmit={handleSubmit} className="max-w-4xl mx-auto space-y-5">
+    <form onSubmit={handleSubmit} className="max-w-6xl mx-auto space-y-5">
       {submitError && (
         <div className="flex items-start gap-2.5 p-4 rounded-xl bg-red-500/15 border border-red-500/40 text-red-400 text-sm">
-          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+          <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
           <span>{submitError}</span>
         </div>
       )}
 
-      {/* Section 1: Date, Time & Event Type */}
-      <div className="hud-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <h2 className="text-base font-bold border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
-          פרטי אירוע בסיסיים
-        </h2>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Right Column (RTL Start, 5 Cols): Quick Event Type Chips + Location & Mini-Map */}
+        <div className="lg:col-span-5 space-y-5">
+          {/* Event Type Quick Chips + Full Selector */}
+          <section className="hud-card hud-reticle rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-sky-400" aria-hidden="true" />
+                <span>סוג אירוע</span>
+              </h2>
+              <span className="text-[11px] font-mono-num text-sky-400">בחירה מהירה</span>
+            </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              תאריך
-            </label>
-            <input
-              type="date"
-              required
-              value={eventDate}
-              onChange={(e) => setEventDate(e.target.value)}
-              className="w-full hud-input rounded-xl px-3 py-2.5 text-sm font-mono-num"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              שעה
-            </label>
-            <input
-              type="time"
-              required
-              value={eventTime}
-              onChange={(e) => setEventTime(e.target.value)}
-              className="w-full hud-input rounded-xl px-3 py-2.5 text-sm font-mono-num"
-            />
-          </div>
-
-          {/* Custom Event Type Dropdown with Color & Icon */}
-          <div className="relative">
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              סוג אירוע
-            </label>
-            <button
-              type="button"
-              onClick={() => setTypeMenuOpen((o) => !o)}
-              className="w-full hud-input rounded-xl px-3 py-2.5 text-sm flex items-center justify-between gap-2 cursor-pointer"
-            >
-              <span className="flex items-center gap-2 truncate">
-                <span
-                  className="w-3 h-3 rounded-full shrink-0"
-                  style={{ backgroundColor: selectedTypeMeta.color }}
-                />
-                <span>{selectedTypeMeta.icon}</span>
-                <span className="font-semibold truncate">{selectedTypeMeta.name}</span>
-              </span>
-              <ChevronDown className="w-4 h-4 shrink-0" />
-            </button>
-
-            {typeMenuOpen && (
-              <div className="absolute z-40 mt-1 w-full hud-card rounded-xl py-1 max-h-64 overflow-y-auto shadow-2xl">
-                {eventTypes.map((t) => (
-                  <button
-                    key={t.name}
-                    type="button"
-                    onClick={() => {
-                      setEventType(t.name);
-                      setTypeMenuOpen(false);
-                    }}
-                    className={`w-full px-3 py-2.5 text-sm flex items-center gap-2.5 text-right hover:bg-sky-500/15 transition cursor-pointer ${
-                      t.name === eventType ? 'bg-sky-500/20 font-bold' : ''
-                    }`}
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: t.color }}
-                    />
-                    <span className="text-base">{t.icon}</span>
-                    <span className="truncate">{t.name}</span>
-                  </button>
-                ))}
+            {quickTypes.length > 0 && (
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="בחירה מהירה לסוג אירוע">
+                {quickTypes.map((t) => {
+                  const active = t.name === eventType;
+                  return (
+                    <button
+                      key={t.name}
+                      type="button"
+                      onClick={() => {
+                        setEventType(t.name);
+                        setTypeMenuOpen(false);
+                      }}
+                      className={`touch-target px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-2 text-right transition cursor-pointer ${
+                        active ? 'shadow-md' : 'hud-elevated hover:border-sky-400/50'
+                      }`}
+                      style={
+                        active
+                          ? {
+                              backgroundColor: `${t.color}24`,
+                              borderColor: t.color,
+                            }
+                          : undefined
+                      }
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: t.color }}
+                      />
+                      <span className="text-sm shrink-0" aria-hidden="true">{t.icon}</span>
+                      <span className="truncate">{t.name}</span>
+                    </button>
+                  );
+                })}
               </div>
             )}
-          </div>
-        </div>
-      </div>
 
-      {/* Section 2: Location (Autocomplete + Zone filter + Mini-Map pin drop) */}
-      <div className="hud-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
-          <h2 className="text-base font-bold flex items-center gap-2">
-            <MapPin className="w-4 h-4 text-sky-400" />
-            <span>מיקום האירוע</span>
-          </h2>
-          <span className="text-xs font-mono-num" style={{ color: 'var(--text-muted)' }}>
-            {lat.toFixed(5)}, {lng.toFixed(5)}
-          </span>
-        </div>
+            {/* Full Event Type Dropdown */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setTypeMenuOpen((o) => !o)}
+                className="w-full hud-input rounded-xl px-3 py-2.5 text-sm flex items-center justify-between gap-2 cursor-pointer"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <span
+                    className="w-3 h-3 rounded-full shrink-0"
+                    style={{ backgroundColor: selectedTypeMeta.color }}
+                  />
+                  <span>{selectedTypeMeta.icon}</span>
+                  <span className="font-semibold truncate">{selectedTypeMeta.name}</span>
+                </span>
+                <ChevronDown className="w-4 h-4 shrink-0" />
+              </button>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="space-y-3">
-            {/* Zone filter */}
+              {typeMenuOpen && (
+                <div className="absolute z-40 mt-1 w-full hud-card rounded-xl py-1 max-h-64 overflow-y-auto shadow-2xl">
+                  {eventTypes.map((t) => (
+                    <button
+                      key={t.name}
+                      type="button"
+                      onClick={() => {
+                        setEventType(t.name);
+                        setTypeMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2.5 text-sm flex items-center gap-2.5 text-right hover:bg-sky-500/15 transition cursor-pointer ${
+                        t.name === eventType ? 'bg-sky-500/20 font-bold' : ''
+                      }`}
+                    >
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0"
+                        style={{ backgroundColor: t.color }}
+                      />
+                      <span className="text-base">{t.icon}</span>
+                      <span className="truncate">{t.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Location & Mini-Map */}
+          <section className="hud-card hud-reticle rounded-2xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-sky-400" aria-hidden="true" />
+                <span>מיקום וגזרה</span>
+              </h2>
+              <span dir="ltr" className="text-[11px] font-mono-num text-sky-400 px-2 py-0.5 rounded-lg hud-elevated">
+                {lat.toFixed(4)}°N {lng.toFixed(4)}°E
+              </span>
+            </div>
+
             {zones.length > 0 && (
               <div>
                 <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  סינון לפי אזור (Zone)
+                  סינון לפי אזור
                 </label>
                 <select
                   value={zoneFilter}
@@ -563,7 +574,6 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
               </div>
             )}
 
-            {/* Autocomplete preset locations */}
             <div className="relative">
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
                 חיפוש מרשימת מיקומים מוכנה
@@ -608,7 +618,6 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
               )}
             </div>
 
-            {/* Manual Location Name */}
             <div>
               <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
                 שם המיקום (או הזנה ידנית לאחר דקירה במפה)
@@ -622,161 +631,194 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
               />
             </div>
 
+            <div className="rounded-xl overflow-hidden border h-52 relative" style={{ borderColor: 'var(--border-color)' }}>
+              <div ref={miniMapContainerRef} className="w-full h-full z-10" />
+            </div>
+
             <p className="text-xs flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
               <Crosshair className="w-3.5 h-3.5 text-sky-400 shrink-0" />
               <span>טיפ: ניתן ללחוץ ישירות על המיני-מפה כדי לדקור מיקום מדויק</span>
             </p>
-          </div>
-
-          {/* Mini Map */}
-          <div className="rounded-xl overflow-hidden border h-60 md:h-full min-h-[220px] relative" style={{ borderColor: 'var(--border-color)' }}>
-            <div ref={miniMapContainerRef} className="w-full h-full z-10" />
-          </div>
-        </div>
-      </div>
-
-      {/* Section 3: Investigation Text Fields */}
-      <div className="hud-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <h2 className="text-base font-bold border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
-          פרטי תחקיר האירוע
-        </h2>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              זוהה (מה היה הזיהוי שגרם לאירוע)
-            </label>
-            <textarea
-              rows={2}
-              value={identified}
-              onChange={(e) => setIdentified(e.target.value)}
-              placeholder="תאר את הזיהוי..."
-              className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              מה נעשה (פעולות שננקטו באירוע)
-            </label>
-            <textarea
-              rows={2}
-              value={actionsTaken}
-              onChange={(e) => setActionsTaken(e.target.value)}
-              placeholder="תאר את הפעולות שבוצעו..."
-              className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              כוחות מעורבים (מי היה באירוע)
-            </label>
-            <input
-              type="text"
-              value={forcesInvolved}
-              onChange={(e) => setForcesInvolved(e.target.value)}
-              placeholder="לדוגמה: רבש״ץ, סיור, כוח צבאי..."
-              className="w-full hud-input rounded-xl px-3 py-2.5 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              שם המדווח
-            </label>
-            <input
-              type="text"
-              required
-              value={reporterName}
-              onChange={(e) => setReporterName(e.target.value)}
-              className="w-full hud-input rounded-xl px-3 py-2.5 text-sm"
-            />
-          </div>
+          </section>
         </div>
 
-        <div>
-          <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-            הערות נוספות
-          </label>
-          <textarea
-            rows={2}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="מידע נוסף רלוונטי..."
-            className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
-          />
-        </div>
-      </div>
+        {/* Left Column (RTL End, 7 Cols): Date/Time + Investigation + Media + Submit */}
+        <div className="lg:col-span-7 space-y-5">
+          {/* Date, Time & Investigation Details */}
+          <section className="hud-card hud-reticle rounded-2xl p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
+              <h2 className="text-base font-bold flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-sky-400" aria-hidden="true" />
+                <span>תזמון ופרטי תחקיר</span>
+              </h2>
+              <span className="text-[11px] font-mono-num text-sky-400">LOG ENTRY</span>
+            </div>
 
-      {/* Section 4: Media Upload */}
-      <div className="hud-card rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold">תמונות וסרטונים</h2>
-          <label className="px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-400 text-sm font-semibold flex items-center gap-2 cursor-pointer transition">
-            <Camera className="w-4 h-4" />
-            <span>הוסף תמונות / סרטונים</span>
-            <input
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              onChange={handleFilesSelected}
-              className="hidden"
-            />
-          </label>
-        </div>
-
-        {mediaFiles.length > 0 && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-            {mediaFiles.map((item, idx) => (
-              <div
-                key={`${item.file.name}-${idx}`}
-                className="relative aspect-square rounded-xl overflow-hidden hud-elevated group"
-              >
-                {item.isVideo ? (
-                  <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 p-2 text-center">
-                    <Film className="w-8 h-8 text-sky-400 mb-1" />
-                    <span className="text-[11px] truncate w-full">{item.file.name}</span>
-                  </div>
-                ) : (
-                  <img
-                    src={item.previewUrl}
-                    alt={item.file.name}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleRemoveMedia(idx)}
-                  className="absolute top-1.5 left-1.5 p-1.5 rounded-lg bg-red-600/90 hover:bg-red-500 text-white shadow cursor-pointer"
-                  title="הסר קובץ"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  תאריך
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={eventDate}
+                  onChange={(e) => setEventDate(e.target.value)}
+                  className="w-full hud-input rounded-xl px-3 py-2.5 text-sm font-mono-num"
+                />
               </div>
-            ))}
-          </div>
-        )}
-      </div>
 
-      {/* Submit Button */}
-      <button
-        type="submit"
-        disabled={submitting}
-        className="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white font-extrabold text-base sm:text-lg flex items-center justify-center gap-2.5 shadow-xl shadow-emerald-600/20 transition cursor-pointer"
-      >
-        {submitting ? (
-          <>
-            <Loader2 className="w-6 h-6 animate-spin" />
-            <span>שומר דיווח ומעלה מדיה...</span>
-          </>
-        ) : (
-          <>
-            <Send className="w-5 h-5" />
-            <span>סיום, שמירה במערכת ושליחה בווצאפ</span>
-          </>
-        )}
-      </button>
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  שעה
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={eventTime}
+                  onChange={(e) => setEventTime(e.target.value)}
+                  className="w-full hud-input rounded-xl px-3 py-2.5 text-sm font-mono-num"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  זוהה (מה היה הזיהוי שגרם לאירוע)
+                </label>
+                <textarea
+                  rows={3}
+                  value={identified}
+                  onChange={(e) => setIdentified(e.target.value)}
+                  placeholder="תאר את הזיהוי..."
+                  className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  מה נעשה (פעולות שננקטו באירוע)
+                </label>
+                <textarea
+                  rows={3}
+                  value={actionsTaken}
+                  onChange={(e) => setActionsTaken(e.target.value)}
+                  placeholder="תאר את הפעולות שבוצעו..."
+                  className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  כוחות מעורבים (מי היה באירוע)
+                </label>
+                <input
+                  type="text"
+                  value={forcesInvolved}
+                  onChange={(e) => setForcesInvolved(e.target.value)}
+                  placeholder="לדוגמה: רבש״ץ, סיור, כוח צבאי..."
+                  className="w-full hud-input rounded-xl px-3 py-2.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                  שם המדווח
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={reporterName}
+                  onChange={(e) => setReporterName(e.target.value)}
+                  className="w-full hud-input rounded-xl px-3 py-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
+                הערות נוספות
+              </label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="מידע נוסף רלוונטי..."
+                className="w-full hud-input rounded-xl px-3 py-2 text-sm resize-y"
+              />
+            </div>
+          </section>
+
+          {/* Media Upload */}
+          <section className="hud-card hud-reticle rounded-2xl p-4 sm:p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold">תמונות וסרטונים</h2>
+              <label className="touch-target px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-400 text-sm font-semibold flex items-center gap-2 cursor-pointer transition">
+                <Camera className="w-4 h-4" aria-hidden="true" />
+                <span>הוסף תמונות / סרטונים</span>
+                <input
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  onChange={handleFilesSelected}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            {mediaFiles.length > 0 && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+                {mediaFiles.map((item, idx) => (
+                  <div
+                    key={`${item.file.name}-${idx}`}
+                    className="relative aspect-square rounded-xl overflow-hidden hud-elevated group"
+                  >
+                    {item.isVideo ? (
+                      <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 p-2 text-center">
+                        <Film className="w-8 h-8 text-sky-400 mb-1" aria-hidden="true" />
+                        <span className="text-[11px] truncate w-full">{item.file.name}</span>
+                      </div>
+                    ) : (
+                      <img
+                        src={item.previewUrl}
+                        alt={item.file.name}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveMedia(idx)}
+                      className="touch-target absolute top-1.5 left-1.5 p-1.5 rounded-lg bg-red-600/90 hover:bg-red-500 text-white shadow cursor-pointer flex items-center justify-center"
+                      title="הסר קובץ"
+                      aria-label="הסר קובץ"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Submit Button */}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="touch-target w-full py-4 px-6 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-[#002113] font-extrabold text-base sm:text-lg flex items-center justify-center gap-2.5 shadow-xl shadow-emerald-500/20 transition cursor-pointer"
+          >
+            {submitting ? (
+              <>
+                <Loader2 className="w-6 h-6 animate-spin" />
+                <span>שומר דיווח ומעלה מדיה...</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-5 h-5" />
+                <span>סיום, שמירה במערכת ושליחה בווצאפ</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
     </form>
   );
 };

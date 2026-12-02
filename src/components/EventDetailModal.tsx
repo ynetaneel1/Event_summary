@@ -112,9 +112,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
         }
         pressedOutsideRef.current = false;
       }}
-      className="m-0 mt-auto sm:m-auto w-full sm:max-w-2xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl p-0 bg-transparent text-inherit border-0 shadow-none overflow-visible"
+      className="m-0 mt-auto sm:m-auto w-full sm:max-w-4xl max-h-[92dvh] rounded-t-2xl sm:rounded-2xl p-0 bg-transparent text-inherit border-0 shadow-none overflow-visible"
     >
-      <div className="hud-card w-full max-h-[92dvh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
+      <div className="hud-card hud-reticle w-full max-h-[92dvh] rounded-t-2xl sm:rounded-2xl flex flex-col overflow-hidden">
         {/* Header */}
         <div
           className="px-4 sm:px-5 py-3.5 sm:py-4 flex items-center justify-between border-b shrink-0"
@@ -160,54 +160,56 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
-          {/* Location & Reporter */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
-              <MapPin className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="min-w-0">
-                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  מיקום
+        {/* Body: 2-Column Tactical Investigation Layout on Desktop/Tablet */}
+        <div className="p-4 sm:p-5 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          {/* Right Column (RTL Start): Structured Findings + Location & Reporter */}
+          <div className={`${event.Media_JSON.length > 0 ? 'lg:col-span-6' : 'lg:col-span-12'} space-y-3`}>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
+                <MapPin className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    מיקום
+                  </div>
+                  <div className="text-sm font-semibold break-words">
+                    {event.Location_Name || 'ללא שם מיקום'}
+                  </div>
+                  <div
+                    dir="ltr"
+                    className="text-[11px] font-mono-num mt-0.5 text-sky-400"
+                  >
+                    {event.Lat.toFixed(5)}°N {event.Lng.toFixed(5)}°E
+                  </div>
                 </div>
-                <div className="text-sm font-semibold break-words">
-                  {event.Location_Name || 'ללא שם מיקום'}
-                </div>
-                <div
-                  className="text-[11px] font-mono-num mt-0.5"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  {event.Lat.toFixed(5)}, {event.Lng.toFixed(5)}
+              </div>
+
+              <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
+                <User className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="min-w-0">
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    מדווח
+                  </div>
+                  <div className="text-sm font-semibold break-words">
+                    {event.Reporter_Name || 'לא צוין'}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="hud-elevated rounded-xl p-3 flex items-start gap-2.5">
-              <User className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="min-w-0">
-                <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  מדווח
-                </div>
-                <div className="text-sm font-semibold break-words">
-                  {event.Reporter_Name || 'לא צוין'}
-                </div>
-              </div>
+            <div className="space-y-2.5">
+              <DetailBlock label="זוהה" value={event.Identified} />
+              <DetailBlock label="מה נעשה" value={event.Actions_Taken} />
+              <DetailBlock label="כוחות מעורבים" value={event.Forces_Involved} />
+              <DetailBlock label="הערות נוספות" value={event.Notes} />
             </div>
           </div>
 
-          {/* Investigation details */}
-          <div className="space-y-2.5">
-            <DetailBlock label="זוהה" value={event.Identified} />
-            <DetailBlock label="מה נעשה" value={event.Actions_Taken} />
-            <DetailBlock label="כוחות מעורבים" value={event.Forces_Involved} />
-            <DetailBlock label="הערות נוספות" value={event.Notes} />
-          </div>
-
-          {/* Media Gallery */}
+          {/* Left Column (RTL End): Media Evidence Gallery */}
           {event.Media_JSON.length > 0 && (
-            <div className="space-y-3 pt-2">
-              <h2 className="text-sm font-bold flex items-center gap-2">
-                <span>מדיה מצורפת ({event.Media_JSON.length})</span>
+            <div className="lg:col-span-6 hud-elevated rounded-xl p-3.5 space-y-3">
+              <h2 className="text-sm font-bold flex items-center justify-between gap-2">
+                <span>תיעוד ומדיה מצורפת ({event.Media_JSON.length})</span>
+                <span className="text-[11px] font-mono-num text-sky-400">EVIDENCE</span>
               </h2>
 
               {/* Images */}
@@ -348,7 +350,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
             <button
               type="button"
               onClick={handleWhatsappShare}
-              className="touch-target px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer"
+              className="touch-target px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#002113] text-xs sm:text-sm font-extrabold flex items-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-500/20"
             >
               <Send className="w-4 h-4" aria-hidden="true" />
               <span>שלח שוב בווצאפ</span>

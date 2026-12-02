@@ -191,15 +191,15 @@ export function App() {
 
   return (
     <div className={`${themeClass} min-h-[100dvh] hud-bg-primary tactical-grid flex flex-col`}>
-      {/* Top Navigation Header */}
+      {/* Top Single-Row Stitch Command Header */}
       <header className="sticky top-0 z-[900] hud-glass border-b">
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand */}
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
             <div className="w-9 h-9 shrink-0 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center relative">
               <Shield className="w-5 h-5 text-sky-400" aria-hidden="true" />
               <span
-                className="hud-live-dot absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[var(--bg-secondary)]"
+                className="hud-live-dot absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981] ring-2 ring-[var(--bg-secondary)]"
                 aria-hidden="true"
               />
             </div>
@@ -213,6 +213,34 @@ export function App() {
             </div>
           </div>
 
+          {/* Desktop & Tablet Inline Pill Navigation */}
+          <nav
+            aria-label="ניווט ראשי"
+            className="hidden md:flex items-center gap-1.5 bg-[var(--bg-elevated)]/80 border border-[var(--border-subtle)] rounded-full p-1"
+          >
+            {tabs
+              .filter((t) => !t.hidden)
+              .map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`touch-target px-4 py-1.5 rounded-full text-xs lg:text-sm font-bold flex items-center gap-2 whitespace-nowrap transition cursor-pointer ${
+                      active
+                        ? 'bg-sky-400 text-[#001E2C] shadow-md shadow-sky-400/25'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-sky-500/10'
+                    }`}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+          </nav>
+
           {/* Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
@@ -220,7 +248,7 @@ export function App() {
               onClick={() => loadUserData(user.email, true)}
               disabled={refreshing}
               aria-label="רענן נתונים מהשרת"
-              className="touch-target p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
+              className="touch-target p-2 rounded-full hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
               title="רענן נתונים מהשרת"
             >
               <RefreshCw
@@ -233,7 +261,7 @@ export function App() {
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'עבור למצב יום בהיר' : 'עבור למצב חמ״ל כהה'}
-              className="touch-target p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
+              className="touch-target p-2 rounded-full hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
               title={theme === 'dark' ? 'מצב יום בהיר' : 'מצב חמ״ל כהה'}
             >
               {theme === 'dark' ? (
@@ -247,7 +275,7 @@ export function App() {
               type="button"
               onClick={handleLogout}
               aria-label="יציאה והחלפת משתמש"
-              className="touch-target px-2.5 sm:px-3 py-2 rounded-xl hud-elevated hover:border-red-400/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="touch-target px-2.5 sm:px-3.5 py-2 rounded-full hud-elevated hover:border-red-400/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               title="התנתק / החלף משתמש"
             >
               <LogOut aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
@@ -255,34 +283,6 @@ export function App() {
             </button>
           </div>
         </div>
-
-        {/* Desktop & Tablet Tab Navigation Bar */}
-        <nav
-          aria-label="ניווט ראשי"
-          className="hidden md:flex max-w-[1600px] mx-auto px-5 pb-2.5 items-center gap-2 flex-wrap"
-        >
-          {tabs
-            .filter((t) => !t.hidden)
-            .map((tab) => {
-              const active = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`touch-target px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition cursor-pointer ${
-                    active
-                      ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20'
-                      : 'hud-elevated hover:border-sky-400/50'
-                  }`}
-                >
-                  {tab.icon}
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-        </nav>
       </header>
 
       {/* Main Content */}

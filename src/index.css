@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "leaflet/dist/leaflet.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
 
 @layer base {
   :root {
@@ -48,19 +49,20 @@
   }
 }
 
-/* Tactical HUD Theme Tokens */
+/* Tactical HUD Theme Tokens (aligned with Stitch C2 palette) */
 .theme-dark {
   color-scheme: dark;
   --bg-primary: #050910;
   --bg-secondary: #0b1320;
-  --bg-elevated: #111c2e;
+  --bg-elevated: #141c29;
+  --bg-elevated-high: #18202d;
   --bg-glass: rgba(8, 14, 25, 0.78);
-  --bg-input: #080f19;
-  --border-color: rgba(56, 189, 248, 0.26);
-  --border-subtle: rgba(148, 163, 184, 0.14);
-  --text-primary: #f1f5f9;
-  --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  --bg-input: #141c29;
+  --border-color: rgba(56, 189, 248, 0.25);
+  --border-subtle: #273238;
+  --text-primary: #dbe2f5;
+  --text-secondary: #bdc8d1;
+  --text-muted: #87929a;
   --accent: #38bdf8;
   --accent-strong: #0ea5e9;
   --accent-soft: rgba(56, 189, 248, 0.16);
@@ -252,6 +254,46 @@
 .custom-div-icon {
   background: transparent !important;
   border: none !important;
+}
+
+/* MapLibre GL Tactical HUD overrides */
+.maplibregl-map {
+  font-family: var(--font-sans) !important;
+  background: #050910;
+}
+
+.maplibregl-ctrl-group {
+  background-color: var(--bg-glass) !important;
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-color) !important;
+  border-radius: 12px !important;
+  overflow: hidden;
+  box-shadow: var(--hud-shadow-lg) !important;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-subtle) !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: var(--accent-soft) !important;
+}
+
+.theme-dark .maplibregl-ctrl-icon {
+  filter: invert(0.92);
+}
+
+.maplibregl-ctrl-attrib {
+  background-color: var(--bg-glass) !important;
+  color: var(--text-muted) !important;
+  font-size: 10px !important;
+  border-radius: 8px 0 0 0 !important;
+}
+
+.maplibregl-ctrl-attrib a {
+  color: var(--text-secondary) !important;
 }
 
 /* Subtle tactical grid pattern */

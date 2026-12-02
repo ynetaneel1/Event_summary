@@ -99,7 +99,7 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
           type="button"
           onClick={handleExportExcel}
           disabled={filteredEvents.length === 0}
-          className="touch-target px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs sm:text-sm font-bold flex items-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-600/20"
+          className="touch-target px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-[#002113] text-xs sm:text-sm font-extrabold flex items-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-500/20"
         >
           <Download className="w-4 h-4" aria-hidden="true" />
           <span>ייצוא לאקסל (.xlsx)</span>
@@ -110,7 +110,7 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
       <div className="md:hidden space-y-2.5">
         {filteredEvents.length === 0 ? (
           <div
-            className="hud-card rounded-2xl py-12 px-4 text-center text-sm"
+            className="hud-card hud-reticle rounded-2xl py-12 px-4 text-center text-sm"
             style={{ color: 'var(--text-muted)' }}
           >
             לא נמצאו אירועים התואמים לסינון הנוכחי
@@ -123,7 +123,7 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
                 key={ev.id}
                 type="button"
                 onClick={() => onSelectEvent(ev)}
-                className="w-full text-right hud-card rounded-2xl p-3.5 space-y-2.5 hover:border-sky-400/50 transition cursor-pointer block"
+                className="w-full text-right hud-card hud-reticle rounded-2xl p-3.5 space-y-2.5 hover:border-sky-400/50 transition cursor-pointer block"
                 style={{ borderRightWidth: '4px', borderRightColor: meta.color }}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -185,7 +185,7 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
       </div>
 
       {/* Desktop & Tablet Semantic Table View */}
-      <div className="hidden md:block hud-card rounded-2xl overflow-hidden">
+      <div className="hidden md:block hud-card hud-reticle rounded-2xl overflow-hidden">
         <div
           tabIndex={0}
           role="region"
