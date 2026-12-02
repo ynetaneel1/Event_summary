@@ -1,17 +1,30 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import 'leaflet.heat';
-import { Calendar, Clock, Map as MapIcon, Satellite, X } from 'lucide-react';
+import { HeatLayer } from 'leaflet.heat';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Map as MapIcon,
+  Maximize2,
+  Satellite,
+  X,
+} from 'lucide-react';
 import type {
   EventTypeItem,
   FilterState,
   LocationItem,
+  MediaItem,
   SecurityEvent,
 } from '../types';
 import {
   DEFAULT_CENTER,
   formatDisplayDate,
   getEventTypeMeta,
+  getMediaImageSources,
+  getMediaVideoInfo,
+  isVideoMedia,
 } from '../utils';
 import { FilterToolbar } from './FilterToolbar';
 
@@ -44,6 +57,10 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
   const [heatmapEnabled, setHeatmapEnabled] = useState<boolean>(false);
   const [baseLayer, setBaseLayer] = useState<'satellite' | 'street'>('satellite');
   const [activeCluster, setActiveCluster] = useState<SecurityEvent[] | null>(null);
+  const [popupEvent, setPopupEvent] = useState<SecurityEvent | null>(null);
+  const [popupMediaIndex, setPopupMediaIndex] = useState<number>(0);
+  const [mediaFallbackIdx, setMediaFallbackIdx] = useState<number>(0);
+  const [popupPos, setPopupPos] = useState<{ x: number; y: number } | null>(null);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -65,6 +82,10 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
     markersLayerRef.current = markersGroup;
     mapRef.current = map;
 
+    map.on('click', () => {
+      setPopupEvent(null);
+    });
+
     return () => {
       map.remove();
       mapRef.current = null;
@@ -73,6 +94,31 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
       heatLayerRef.current = null;
     };
   }, []);
+
+  // Track floating popup position on map move/zoom
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !popupEvent) {
+      setPopupPos(null);
+      return;
+    }
+
+    const updatePosition = () => {
+      const pt = map.latLngToContainerPoint([popupEvent.Lat, popupEvent.Lng]);
+      setPopupPos({ x: pt.x, y: pt.y });
+    };
+
+    const initialPt = map.latLngToContainerPoint([popupEvent.Lat, popupEvent.Lng]);
+    if (initialPt.y < 300) {
+      map.panBy([0, -(320 - initialPt.y)], { animate: true });
+    }
+    updatePosition();
+
+    map.on('move zoom', updatePosition);
+    return () => {
+      map.off('move zoom', updatePosition);
+    };
+  }, [popupEvent]);
 
   // Switch tile layer
   useEffect(() => {
@@ -157,9 +203,12 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         });
 
         const marker = L.marker([ev.Lat, ev.Lng], { icon });
-        marker.on('click', () => {
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
           setActiveCluster(null);
-          onSelectEvent(ev);
+          setPopupEvent(ev);
+          setPopupMediaIndex(0);
+          setMediaFallbackIdx(0);
         });
         marker.addTo(markersGroup);
       } else {
@@ -190,7 +239,9 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         });
 
         const marker = L.marker([cluster.lat, cluster.lng], { icon });
-        marker.on('click', () => {
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          setPopupEvent(null);
           setActiveCluster(cluster.events);
         });
         marker.addTo(markersGroup);
@@ -222,20 +273,17 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
     if (heatmapEnabled && filteredEvents.length > 0) {
       const heatPoints: [number, number, number][] = filteredEvents
         .filter((e) => Number.isFinite(e.Lat) && Number.isFinite(e.Lng))
-        .map((e) => [e.Lat, e.Lng, 0.85]);
+        .map((e) => [e.Lat, e.Lng, 0.95]);
 
-      const LWithHeat = L as unknown as {
-        heatLayer: (
+      if (heatPoints.length > 0) {
+        const layer = new (HeatLayer as unknown as new (
           latlngs: [number, number, number][],
           options?: Record<string, unknown>
-        ) => L.Layer;
-      };
-
-      if (typeof LWithHeat.heatLayer === 'function') {
-        const layer = LWithHeat.heatLayer(heatPoints, {
-          radius: 28,
-          blur: 18,
+        ) => L.Layer)(heatPoints, {
+          radius: 32,
+          blur: 22,
           maxZoom: 17,
+          minOpacity: 0.4,
         });
         layer.addTo(map);
         heatLayerRef.current = layer;
@@ -289,6 +337,172 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
           </button>
         </div>
 
+        {/* Floating Event Bubble Popup */}
+        {popupEvent && popupPos && (() => {
+          const meta = getEventTypeMeta(popupEvent.Event_Type, eventTypes);
+          const mediaList: MediaItem[] = popupEvent.Media_JSON || [];
+          const safeIdx = mediaList.length > 0 ? popupMediaIndex % mediaList.length : 0;
+          const currentMedia = mediaList[safeIdx];
+          const containerWidth = mapContainerRef.current?.clientWidth || 800;
+          const clampedLeft = Math.max(170, Math.min(containerWidth - 170, popupPos.x));
+
+          return (
+            <div
+              className="absolute z-[650] w-[310px] sm:w-[340px] hud-card rounded-2xl shadow-2xl overflow-hidden border"
+              style={{
+                left: `${clampedLeft}px`,
+                top: `${popupPos.y}px`,
+                transform: 'translate(-50%, calc(-100% - 22px))',
+                borderColor: 'var(--border-color)',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Header */}
+              <div
+                className="px-3.5 py-2.5 flex items-start justify-between gap-2 border-b"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-8 h-8 rounded-lg flex items-center justify-center text-base shrink-0 border"
+                    style={{
+                      backgroundColor: `${meta.color}22`,
+                      borderColor: `${meta.color}66`,
+                    }}
+                  >
+                    {meta.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold truncate">{popupEvent.Event_Type}</div>
+                    <div
+                      className="text-[11px] font-mono-num truncate"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      {formatDisplayDate(popupEvent.Event_Date)} • {popupEvent.Event_Time}
+                      {popupEvent.Location_Name ? ` • ${popupEvent.Location_Name}` : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPopupEvent(null)}
+                  className="p-1 rounded-lg hover:bg-slate-500/15 cursor-pointer shrink-0"
+                  aria-label="סגור בועת אירוע"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Media Carousel */}
+              {mediaList.length > 0 && currentMedia && (() => {
+                const imgSources = getMediaImageSources(currentMedia);
+                const activeImg = imgSources[mediaFallbackIdx];
+                const vidInfo = getMediaVideoInfo(currentMedia);
+                return (
+                  <div className="relative aspect-video bg-slate-950 overflow-hidden">
+                    {isVideoMedia(currentMedia) ? (
+                      vidInfo.videoUrl ? (
+                        <video
+                          key={vidInfo.videoUrl}
+                          src={vidInfo.videoUrl}
+                          muted
+                          autoPlay
+                          loop
+                          playsInline
+                          className="w-full h-full object-cover bg-black"
+                        />
+                      ) : vidInfo.embedUrl ? (
+                        <iframe
+                          key={vidInfo.embedUrl}
+                          src={vidInfo.embedUrl}
+                          title={currentMedia.name || popupEvent.Event_Type}
+                          className="w-full h-full bg-black border-0"
+                          allow="autoplay"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
+                          לא ניתן להציג סרטון
+                        </div>
+                      )
+                    ) : activeImg ? (
+                      <img
+                        key={activeImg}
+                        src={activeImg}
+                        referrerPolicy="no-referrer"
+                        alt={currentMedia.name || popupEvent.Event_Type}
+                        className="w-full h-full object-cover"
+                        onError={() => setMediaFallbackIdx((i) => i + 1)}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-xs text-slate-400 p-3 text-center">
+                        <span>תצוגה מקדימה אינה זמינה</span>
+                        {(currentMedia.url || currentMedia.embedUrl) && (
+                          <a
+                            href={currentMedia.url || currentMedia.embedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-sky-400 underline"
+                          >
+                            פתח קובץ בדרייב
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                  {mediaList.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          { setMediaFallbackIdx(0); setPopupMediaIndex((prev) => (prev - 1 + mediaList.length) % mediaList.length); }
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
+                        aria-label="מדיה קודמת"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          { setMediaFallbackIdx(0); setPopupMediaIndex((prev) => (prev + 1) % mediaList.length); }
+                        }
+                        className="absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer transition"
+                        aria-label="מדיה הבאה"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/65 text-white text-[10px] font-mono-num">
+                        {safeIdx + 1} / {mediaList.length}
+                      </div>
+                    </>
+                  )}
+                  </div>
+                );
+              })()}
+
+              {/* Summary + Expand Button */}
+              <div className="p-3 space-y-2.5">
+                {popupEvent.Identified && (
+                  <p
+                    className="text-xs line-clamp-2 leading-relaxed"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    {popupEvent.Identified}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onSelectEvent(popupEvent)}
+                  className="w-full py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>הרחב לפרטים מלאים</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Floating Cluster List Panel */}
         {activeCluster && activeCluster.length > 0 && (
           <div className="absolute bottom-3 right-3 left-3 sm:left-auto sm:w-96 max-h-[65%] z-[600] hud-card rounded-2xl flex flex-col overflow-hidden shadow-2xl">
@@ -316,7 +530,13 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                   <button
                     key={ev.id}
                     type="button"
-                    onClick={() => onSelectEvent(ev)}
+                    onClick={() => {
+                      setActiveCluster(null);
+                      setPopupEvent(ev);
+                      setPopupMediaIndex(0);
+                      setMediaFallbackIdx(0);
+                      mapRef.current?.panTo([ev.Lat, ev.Lng], { animate: true });
+                    }}
                     className="w-full px-4 py-3 flex items-center justify-between gap-3 text-right hover:bg-sky-500/15 transition cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">

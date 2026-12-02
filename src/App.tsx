@@ -67,7 +67,18 @@ export function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
 
-  const isViewer = user?.role?.toLowerCase() === 'viewer';
+  const roleLower = (user?.role || '').trim().toLowerCase();
+  const isViewer = roleLower === 'viewer';
+  const canViewInvestigation = [
+    'admin',
+    'commander',
+    'manager',
+    'viewer',
+    'מנהל',
+    'קבט',
+    'חמל',
+  ].includes(roleLower);
+  const canReport = !isViewer;
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -141,17 +152,19 @@ export function App() {
       id: 'report',
       label: 'דיווח אירוע חדש',
       icon: <FilePlus2 className="w-4 h-4" />,
-      hidden: isViewer,
+      hidden: !canReport,
     },
     {
       id: 'map',
       label: 'מפת אירועים ותחקור',
       icon: <MapPin className="w-4 h-4" />,
+      hidden: !canViewInvestigation,
     },
     {
       id: 'table',
       label: 'טבלת תחקור וייצוא לאקסל',
       icon: <Table2 className="w-4 h-4" />,
+      hidden: !canViewInvestigation,
     },
   ];
 
@@ -263,7 +276,7 @@ export function App() {
 
       {/* Main Content */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 sm:py-6">
-        {activeTab === 'report' && !isViewer && (
+        {activeTab === 'report' && canReport && (
           <ReportFormTab
             user={user}
             eventTypes={eventTypes}
@@ -272,7 +285,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'map' && (
+        {activeTab === 'map' && canViewInvestigation && (
           <MapInvestigationTab
             events={events}
             filteredEvents={filteredEvents}
@@ -284,7 +297,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'table' && (
+        {activeTab === 'table' && canViewInvestigation && (
           <TableInvestigationTab
             events={events}
             filteredEvents={filteredEvents}

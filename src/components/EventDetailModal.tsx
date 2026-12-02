@@ -17,6 +17,8 @@ import {
   buildWhatsappSummary,
   formatDisplayDate,
   getEventTypeMeta,
+  getMediaImageSources,
+  getMediaVideoInfo,
   isVideoMedia,
 } from '../utils';
 
@@ -56,8 +58,8 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const getImageThumb = (m: MediaItem) => m.thumbnailUrl || m.url || m.embedUrl || '';
-  const getImageFull = (m: MediaItem) => m.url || m.thumbnailUrl || m.embedUrl || '';
+  const getImageThumb = (m: MediaItem) => getMediaImageSources(m)[0] || '';
+  const getImageFull = (m: MediaItem) => getMediaImageSources(m)[0] || m.url || m.embedUrl || '';
 
   return (
     <>
@@ -187,7 +189,14 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                               src={thumb}
                               alt={m.name || `תמונה ${idx + 1}`}
                               className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                              referrerPolicy="no-referrer"
                               loading="lazy"
+                              onError={(e) => {
+                                const sources = getMediaImageSources(m);
+                                const el = e.currentTarget;
+                                const cur = Number(el.dataset.fb || "0") + 1;
+                                if (cur < sources.length) { el.dataset.fb = String(cur); el.src = sources[cur]; }
+                              }}
                             />
                             <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition flex items-center justify-center">
                               <Maximize2 className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition" />
@@ -216,26 +225,35 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                           className="rounded-xl overflow-hidden hud-elevated border"
                           style={{ borderColor: 'var(--border-color)' }}
                         >
-                          {m.embedUrl ? (
-                            <iframe
-                              src={m.embedUrl}
-                              title={m.name || `וידאו ${idx + 1}`}
-                              className="w-full aspect-video bg-black"
-                              allow="autoplay; fullscreen"
-                              allowFullScreen
-                            />
-                          ) : m.url ? (
-                            <video
-                              src={m.url}
-                              controls
-                              playsInline
-                              className="w-full aspect-video bg-black"
-                            />
-                          ) : (
-                            <div className="p-4 text-xs text-center text-slate-400">
-                              קובץ וידאו אינו זמין להשמעה ישירה
-                            </div>
-                          )}
+                          {(() => {
+                            const vid = getMediaVideoInfo(m);
+                            if (vid.embedUrl) {
+                              return (
+                                <iframe
+                                  src={vid.embedUrl}
+                                  title={m.name || `וידאו ${idx + 1}`}
+                                  className="w-full aspect-video bg-black border-0"
+                                  allow="autoplay; fullscreen"
+                                  allowFullScreen
+                                />
+                              );
+                            }
+                            if (vid.videoUrl) {
+                              return (
+                                <video
+                                  src={vid.videoUrl}
+                                  controls
+                                  playsInline
+                                  className="w-full aspect-video bg-black"
+                                />
+                              );
+                            }
+                            return (
+                              <div className="p-4 text-xs text-center text-slate-400">
+                                קובץ וידאו אינו זמין להשמעה ישירה
+                              </div>
+                            );
+                          })()}
                           {m.name && (
                             <div
                               className="px-3 py-1.5 text-xs truncate"
@@ -315,6 +333,7 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           </button>
           <img
             src={lightboxUrl}
+            referrerPolicy="no-referrer"
             alt="תצוגה מוגדלת"
             className="max-w-full max-h-[90vh] object-contain rounded-lg shadow-2xl"
             onClick={(e) => e.stopPropagation()}

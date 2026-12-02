@@ -24,6 +24,7 @@ import type {
   UserInfo,
 } from '../types';
 import {
+  buildWhatsappSummary,
   DEFAULT_CENTER,
   fileToBase64Payload,
   getNowTimeStr,
@@ -271,7 +272,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
 
       const res = await submitSecurityEvent(payload);
 
-      onEventCreated({
+      const createdEvent: SecurityEvent = {
         id: res.eventId || `local-${Date.now()}`,
         Event_Date: eventDate,
         Event_Time: eventTime,
@@ -286,13 +287,17 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
         Reporter_Name: payload.Reporter_Name,
         Media_JSON: res.mediaList || [],
         timestampMs: new Date(`${eventDate}T${eventTime}:00`).getTime() || Date.now(),
+      };
+
+      onEventCreated(createdEvent);
+
+      const whatsappText = buildWhatsappSummary(createdEvent, res.folderUrl);
+      setSubmitResult({
+        response: { ...res, whatsappText },
+        originalFiles,
       });
 
-      setSubmitResult({ response: res, originalFiles });
-
-      if (res.whatsappText) {
-        await triggerShare(res.whatsappText, originalFiles);
-      }
+      await triggerShare(whatsappText, originalFiles);
     } catch (err) {
       setSubmitError((err as Error).message || 'אירעה שגיאה בשמירת האירוע');
     } finally {

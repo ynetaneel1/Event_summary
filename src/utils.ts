@@ -200,6 +200,57 @@ export function normalizeEvents(raw: unknown[]): SecurityEvent[] {
     .sort((a, b) => b.timestampMs - a.timestampMs);
 }
 
+export function extractDriveFileId(media: MediaItem): string | null {
+  if (media.id && /^[a-zA-Z0-9_-]{15,}$/.test(media.id.trim())) {
+    return media.id.trim();
+  }
+  const candidates = [media.url, media.thumbnailUrl, media.embedUrl];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const byPath = raw.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (byPath) return byPath[1];
+    const byQuery = raw.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (byQuery) return byQuery[1];
+  }
+  return null;
+}
+
+export function getMediaImageSources(media: MediaItem): string[] {
+  const fileId = extractDriveFileId(media);
+  const raw = [
+    fileId ? `https://lh3.googleusercontent.com/d/${fileId}=w1200` : undefined,
+    fileId ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w1200` : undefined,
+    media.thumbnailUrl,
+    media.url && !media.url.includes("/view") ? media.url : undefined,
+    media.embedUrl && !media.embedUrl.includes("/preview") ? media.embedUrl : undefined,
+  ];
+  const seen = new Set<string>();
+  for (const u of raw) {
+    if (u && u.trim()) seen.add(u.trim());
+  }
+  return Array.from(seen);
+}
+
+export function getMediaVideoInfo(media: MediaItem): {
+  videoUrl?: string;
+  embedUrl?: string;
+  openUrl?: string;
+} {
+  const fileId = extractDriveFileId(media);
+  const isDriveHtml = (u?: string) =>
+    Boolean(u && (u.includes("drive.google.com/file/") || u.includes("drive.google.com/open")));
+  const videoUrl = media.url && !isDriveHtml(media.url) && !media.url.includes("drive.google.com/uc")
+    ? media.url
+    : undefined;
+  const embedUrl =
+    media.embedUrl ||
+    (fileId ? `https://drive.google.com/file/d/${fileId}/preview` : undefined);
+  const openUrl =
+    media.url ||
+    (fileId ? `https://drive.google.com/file/d/${fileId}/view` : undefined) ||
+    embedUrl;
+  return { videoUrl, embedUrl, openUrl };
+}
 export function isVideoMedia(media: MediaItem): boolean {
   if (media.type === 'video') return true;
   if (media.mimeType && media.mimeType.startsWith('video/')) return true;
@@ -288,18 +339,34 @@ export function filterEvents(events: SecurityEvent[], filters: FilterState): Sec
   });
 }
 
-export function buildWhatsappSummary(ev: SecurityEvent): string {
-  const lines = [
-    `*דיווח אירוע ביטחון - מגדל עוז*`,
-    `📌 *סוג אירוע:* ${ev.Event_Type}`,
-    `📅 *תאריך ושעה:* ${formatDisplayDate(ev.Event_Date)} | ${ev.Event_Time}`,
-    `📍 *מיקום:* ${ev.Location_Name || `${ev.Lat.toFixed(5)}, ${ev.Lng.toFixed(5)}`}`,
+export function buildWhatsappSummary(ev: SecurityEvent, folderUrl?: string): string {
+  const dateStr = formatDisplayDate(ev.Event_Date);
+  const timeStr = ev.Event_Time?.trim() || '';
+  const locationStr = ev.Location_Name?.trim() || `${ev.Lat.toFixed(5)}, ${ev.Lng.toFixed(5)}`;
+
+  const lines: string[] = [
+    `*סיכום אירוע חריג | ${dateStr} | ${timeStr}*`,
+    '',
+    `*מיקום / גזרה:* ${locationStr}`,
+    `*סוג אירוע:* ${ev.Event_Type?.trim() || ''}`,
   ];
-  if (ev.Identified) lines.push(`👁️ *זוהה:* ${ev.Identified}`);
-  if (ev.Actions_Taken) lines.push(`⚡ *מה נעשה:* ${ev.Actions_Taken}`);
-  if (ev.Forces_Involved) lines.push(`🚓 *כוחות מעורבים:* ${ev.Forces_Involved}`);
-  if (ev.Notes) lines.push(`📝 *הערות:* ${ev.Notes}`);
-  if (ev.Reporter_Name) lines.push(`👤 *מדווח:* ${ev.Reporter_Name}`);
+
+  if (ev.Identified?.trim()) {
+    lines.push(`*מה זוהה:* ${ev.Identified.trim()}`);
+  }
+  if (ev.Actions_Taken?.trim()) {
+    lines.push(`*מה בוצע:* ${ev.Actions_Taken.trim()}`);
+  }
+  if (ev.Forces_Involved?.trim()) {
+    lines.push(`*כוחות בשטח:* ${ev.Forces_Involved.trim()}`);
+  }
+  if (ev.Notes?.trim()) {
+    lines.push(`*הערות נוספות:* ${ev.Notes.trim()}`);
+  }
+  if (folderUrl?.trim()) {
+    lines.push('', `*קישור למדיה:* ${folderUrl.trim()}`);
+  }
+
   return lines.join('\n');
 }
 
