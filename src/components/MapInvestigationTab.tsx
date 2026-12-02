@@ -1015,15 +1015,18 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         {/* DESKTOP & TABLET FLOATING EVENT BUBBLE */}
         {popupEvent && popupPos && (() => {
           const containerWidth = mapContainerRef.current?.clientWidth || 800;
-          const clampedLeft = Math.max(175, Math.min(containerWidth - 175, popupPos.x));
+          const rightReserve = feedOpen && containerWidth >= 768 ? 344 : 12;
+          const maxLeft = Math.max(175, containerWidth - rightReserve - 175);
+          const clampedLeft = Math.max(175, Math.min(maxLeft, popupPos.x));
+          const placeBelow = popupPos.y < 320;
 
           return (
             <div
-              className="hidden md:block absolute z-[650] w-[335px] hud-glass-panel hud-reticle rounded-2xl overflow-hidden"
+              className="hidden md:block absolute z-[650] w-[335px] max-h-[calc(100%-84px)] overflow-y-auto hud-glass-panel hud-reticle rounded-2xl"
               style={{
                 left: `${clampedLeft}px`,
                 top: `${popupPos.y}px`,
-                transform: 'translate(-50%, calc(-100% - 24px))',
+                transform: placeBelow ? 'translate(-50%, 24px)' : 'translate(-50%, calc(-100% - 24px))',
               }}
               onClick={(e) => e.stopPropagation()}
             >
