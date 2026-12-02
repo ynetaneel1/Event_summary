@@ -88,6 +88,10 @@ export function App() {
     });
   };
 
+  useEffect(() => {
+    document.documentElement.style.colorScheme = theme;
+  }, [theme]);
+
   const loadUserData = useCallback(async (email: string, isRefresh = false) => {
     if (isRefresh) {
       setRefreshing(true);
@@ -151,19 +155,19 @@ export function App() {
     {
       id: 'report',
       label: 'דיווח אירוע חדש',
-      icon: <FilePlus2 className="w-4 h-4" />,
+      icon: <FilePlus2 className="w-4 h-4" aria-hidden="true" />,
       hidden: !canReport,
     },
     {
       id: 'map',
       label: 'מפת אירועים ותחקור',
-      icon: <MapPin className="w-4 h-4" />,
+      icon: <MapPin className="w-4 h-4" aria-hidden="true" />,
       hidden: !canViewInvestigation,
     },
     {
       id: 'table',
       label: 'טבלת תחקור וייצוא לאקסל',
-      icon: <Table2 className="w-4 h-4" />,
+      icon: <Table2 className="w-4 h-4" aria-hidden="true" />,
       hidden: !canViewInvestigation,
     },
   ];
@@ -186,71 +190,77 @@ export function App() {
   }
 
   return (
-    <div className={`${themeClass} min-h-screen hud-bg-primary tactical-grid flex flex-col`}>
+    <div className={`${themeClass} min-h-[100dvh] hud-bg-primary tactical-grid flex flex-col`}>
       {/* Top Navigation Header */}
-      <header
-        className="sticky top-0 z-[900] backdrop-blur-md border-b"
-        style={{
-          backgroundColor:
-            theme === 'dark' ? 'rgba(13, 21, 34, 0.9)' : 'rgba(255, 255, 255, 0.92)',
-          borderColor: 'var(--border-color)',
-        }}
-      >
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="sticky top-0 z-[900] hud-glass border-b">
+        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
           {/* Brand */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center">
-              <Shield className="w-5 h-5 text-sky-400" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 shrink-0 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center relative">
+              <Shield className="w-5 h-5 text-sky-400" aria-hidden="true" />
+              <span
+                className="hud-live-dot absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[var(--bg-secondary)]"
+                aria-hidden="true"
+              />
             </div>
-            <div>
-              <div className="text-sm sm:text-base font-extrabold leading-tight">
+            <div className="min-w-0">
+              <div className="text-sm sm:text-base font-extrabold leading-tight truncate">
                 ביטחון מגדל עוז
               </div>
-              <div className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+              <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
                 {user.name} • <span className="text-sky-400 font-semibold">{user.role}</span>
               </div>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => loadUserData(user.email, true)}
               disabled={refreshing}
-              className="p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer"
+              aria-label="רענן נתונים מהשרת"
+              className="touch-target p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
               title="רענן נתונים מהשרת"
             >
-              <RefreshCw className={`w-4 h-4 text-sky-400 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                aria-hidden="true"
+                className={`w-4 h-4 text-sky-400 ${refreshing ? 'animate-spin' : ''}`}
+              />
             </button>
 
             <button
               type="button"
               onClick={toggleTheme}
-              className="p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer"
+              aria-label={theme === 'dark' ? 'עבור למצב יום בהיר' : 'עבור למצב חמ״ל כהה'}
+              className="touch-target p-2 rounded-xl hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
               title={theme === 'dark' ? 'מצב יום בהיר' : 'מצב חמ״ל כהה'}
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
+                <Sun aria-hidden="true" className="w-4 h-4 text-amber-400" />
               ) : (
-                <Moon className="w-4 h-4 text-sky-600" />
+                <Moon aria-hidden="true" className="w-4 h-4 text-sky-600" />
               )}
             </button>
 
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-2 rounded-xl hud-elevated hover:border-red-400/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              aria-label="יציאה והחלפת משתמש"
+              className="touch-target px-2.5 sm:px-3 py-2 rounded-xl hud-elevated hover:border-red-400/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
               title="התנתק / החלף משתמש"
             >
-              <LogOut className="w-3.5 h-3.5 text-red-400" />
+              <LogOut aria-hidden="true" className="w-3.5 h-3.5 text-red-400" />
               <span className="hidden sm:inline">יציאה</span>
             </button>
           </div>
         </div>
 
-        {/* 3-Tab Navigation Bar */}
-        <div className="max-w-[1600px] mx-auto px-3 sm:px-5 pb-2.5 flex items-center gap-2 overflow-x-auto">
+        {/* Desktop & Tablet Tab Navigation Bar */}
+        <nav
+          aria-label="ניווט ראשי"
+          className="hidden md:flex max-w-[1600px] mx-auto px-5 pb-2.5 items-center gap-2 flex-wrap"
+        >
           {tabs
             .filter((t) => !t.hidden)
             .map((tab) => {
@@ -260,7 +270,8 @@ export function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 whitespace-nowrap transition cursor-pointer ${
+                  aria-current={active ? 'page' : undefined}
+                  className={`touch-target px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 whitespace-nowrap transition cursor-pointer ${
                     active
                       ? 'bg-sky-500 text-slate-950 shadow-md shadow-sky-500/20'
                       : 'hud-elevated hover:border-sky-400/50'
@@ -271,11 +282,11 @@ export function App() {
                 </button>
               );
             })}
-        </div>
+        </nav>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-4 sm:py-6">
+      <main className="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-5 py-3 sm:py-6 pb-24 md:pb-6">
         {activeTab === 'report' && canReport && (
           <ReportFormTab
             user={user}
@@ -309,6 +320,38 @@ export function App() {
           />
         )}
       </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav
+        aria-label="ניווט תחתון"
+        className="md:hidden fixed bottom-0 inset-x-0 z-[900] hud-glass border-t pb-safe"
+      >
+        <div className="flex items-stretch justify-around gap-1 px-2 pt-1.5">
+          {tabs
+            .filter((t) => !t.hidden)
+            .map((tab) => {
+              const active = activeTab === tab.id;
+              const shortLabel =
+                tab.id === 'report' ? 'דיווח' : tab.id === 'map' ? 'מפה' : 'תחקור';
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`touch-target flex-1 py-1.5 px-2 rounded-xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition cursor-pointer ${
+                    active
+                      ? 'bg-sky-500/15 text-sky-400 border border-sky-400/35'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {tab.icon}
+                  <span>{shortLabel}</span>
+                </button>
+              );
+            })}
+        </div>
+      </nav>
 
       {/* Event InfoWindow / Modal */}
       <EventDetailModal
