@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Download,
   FilePlus2,
   LogOut,
   MapPin,
@@ -34,6 +35,12 @@ import {
 const STORAGE_EMAIL_KEY = 'migdal_oz_user_email';
 const STORAGE_THEME_KEY = 'migdal_oz_theme';
 
+interface BeforeInstallPromptEvent extends Event {
+  readonly platforms: string[];
+  readonly userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+  prompt(): Promise<void>;
+}
+
 const DEFAULT_FILTERS: FilterState = {
   datePreset: 'all',
   dateFrom: '',
@@ -66,6 +73,42 @@ export function App() {
   const [activeTab, setActiveTab] = useState<TabId>('report');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false
+  );
+
+  useEffect(() => {
+    const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+    };
+    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPrompt(null);
+      }
+    } catch {
+      // Ignore prompt cancellation errors
+    }
+  };
 
   const roleLower = (user?.role || '').trim().toLowerCase();
   const isViewer = roleLower === 'viewer';
@@ -243,6 +286,19 @@ export function App() {
 
           {/* Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {installPrompt && !isInstalled && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                aria-label="התקן אפליקציה למסך הבית"
+                className="touch-target px-2.5 sm:px-3.5 py-2 rounded-full bg-sky-500/15 border border-sky-400/45 hover:bg-sky-500/25 text-sky-400 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                title="התקן אפליקציה על מסך הבית"
+              >
+                <Download aria-hidden="true" className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">התקן אפליקציה</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => loadUserData(user.email, true)}
