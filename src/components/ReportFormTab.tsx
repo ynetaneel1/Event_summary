@@ -33,6 +33,7 @@ import {
   getTodayDateStr,
 } from '../utils';
 import { submitSecurityEvent } from '../api';
+import { EventTypeIcon } from './EventTypeIcon';
 
 interface ReportFormTabProps {
   user: UserInfo;
@@ -51,6 +52,50 @@ const GOOGLE_HYBRID_URL =
   'https://mt{s}.google.com/vt/lyrs=y&hl=he&x={x}&y={y}&z={z}&scale=2';
 const GOOGLE_STREETS_URL =
   'https://mt{s}.google.com/vt/lyrs=m&hl=he&x={x}&y={y}&z={z}&scale=2';
+
+const prefetchedTileUrls = new Set<string>();
+
+function createGoogleTileLayer(url: string): L.TileLayer {
+  return L.tileLayer(url, {
+    subdomains: ['0', '1', '2', '3'],
+    attribution: 'Google Maps',
+    maxZoom: 21,
+    maxNativeZoom: 20,
+    detectRetina: true,
+    keepBuffer: 8,
+    updateWhenIdle: false,
+    updateInterval: 100,
+  });
+}
+
+function prefetchSurroundingTiles(map: L.Map, layer: L.TileLayer, paddingTiles = 3): void {
+  const zoom = Math.round(map.getZoom());
+  if (zoom < 12 || zoom > 20) return;
+
+  const pixelBounds = map.getPixelBounds();
+  const tileSize = 256;
+  const minX = Math.floor((pixelBounds.min?.x ?? 0) / tileSize) - paddingTiles;
+  const maxX = Math.floor((pixelBounds.max?.x ?? 0) / tileSize) + paddingTiles;
+  const minY = Math.floor((pixelBounds.min?.y ?? 0) / tileSize) - paddingTiles;
+  const maxY = Math.floor((pixelBounds.max?.y ?? 0) / tileSize) + paddingTiles;
+
+  const maxCoord = (1 << zoom) - 1;
+  const getTileUrl = (layer as unknown as { getTileUrl: (coords: L.Coords) => string }).getTileUrl;
+  if (typeof getTileUrl !== 'function') return;
+
+  for (let x = Math.max(0, minX); x <= Math.min(maxCoord, maxX); x++) {
+    for (let y = Math.max(0, minY); y <= Math.min(maxCoord, maxY); y++) {
+      const coords = Object.assign(new L.Point(x, y), { z: zoom }) as L.Coords;
+      const url = getTileUrl.call(layer, coords);
+      if (url && !prefetchedTileUrls.has(url)) {
+        prefetchedTileUrls.add(url);
+        const img = new Image();
+        img.decoding = 'async';
+        img.src = url;
+      }
+    }
+  }
+}
 
 export const ReportFormTab: React.FC<ReportFormTabProps> = ({
   user,
@@ -104,11 +149,18 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const miniMarkerRef = useRef<L.Marker | null>(null);
 
-  // Keep ref in sync so Leaflet event handlers always read latest preset state
+  // Keep refs in sync so Leaflet event handlers always read latest state
   const isPresetSelectedRef = useRef(isPresetSelected);
   useEffect(() => {
     isPresetSelectedRef.current = isPresetSelected;
   }, [isPresetSelected]);
+
+  const locationNameRef = useRef(locationName);
+  useEffect(() => {
+    locationNameRef.current = locationName;
+  }, [locationName]);
+
+  const isFormVisible = !submitResult;
 
   useEffect(() => {
     if (!eventType && eventTypes.length > 0) {
@@ -161,21 +213,21 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     setHasPinnedLocation(true);
     setLocationMenuOpen(false);
 
-    // If a preset location was previously chosen, clear its name and prompt the guard to enter a manual name
+    // If a preset location was previously chosen, clear its name and prompt the guard to enter a manual name.
+    // Also require a manual name whenever pinning on the map without an existing manual name.
     if (isPresetSelectedRef.current) {
       setIsPresetSelected(false);
       setLocationName('');
       setLocationQuery('');
       setNeedsManualLocationName(true);
-      requestAnimationFrame(() => {
-        locationNameInputRef.current?.focus();
-      });
+    } else if (!locationNameRef.current.trim()) {
+      setNeedsManualLocationName(true);
     }
   }, []);
 
   // Initialize Leaflet mini-map with high-resolution Google Maps tiles
   useEffect(() => {
-    if (!miniMapContainerRef.current || miniMapRef.current) return;
+    if (!isFormVisible || !miniMapContainerRef.current || miniMapRef.current) return;
 
     const map = L.map(miniMapContainerRef.current, {
       center: DEFAULT_CENTER,
@@ -184,13 +236,8 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
       zoomControl: true,
     });
 
-    const layer = L.tileLayer(GOOGLE_HYBRID_URL, {
-      subdomains: ['0', '1', '2', '3'],
-      attribution: 'Google Maps',
-      maxZoom: 21,
-      maxNativeZoom: 20,
-      detectRetina: true,
-    }).addTo(map);
+    const initialUrl = mapLayer === 'hybrid' ? GOOGLE_HYBRID_URL : GOOGLE_STREETS_URL;
+    const layer = createGoogleTileLayer(initialUrl).addTo(map);
 
     tileLayerRef.current = layer;
 
@@ -198,11 +245,20 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
       handleManualMapMove(e.latlng.lat, e.latlng.lng);
     });
 
+    map.on('moveend zoomend', () => {
+      if (tileLayerRef.current) {
+        prefetchSurroundingTiles(map, tileLayerRef.current, 3);
+      }
+    });
+
     miniMapRef.current = map;
 
-    // Ensure crisp sizing after responsive layout settles
+    // Ensure crisp sizing after responsive layout settles, then warm surrounding off-screen tiles
     const resizeTimer = window.setTimeout(() => {
       map.invalidateSize();
+      if (tileLayerRef.current) {
+        prefetchSurroundingTiles(map, tileLayerRef.current, 3);
+      }
     }, 150);
 
     return () => {
@@ -212,41 +268,44 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
       tileLayerRef.current = null;
       miniMarkerRef.current = null;
     };
-  }, [handleManualMapMove]);
+  }, [handleManualMapMove, isFormVisible]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Switch between high-res Google Hybrid (satellite + labels) and Google Streets
   useEffect(() => {
     const map = miniMapRef.current;
-    if (!map) return;
+    if (!isFormVisible || !map) return;
 
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
     }
 
     const nextUrl = mapLayer === 'hybrid' ? GOOGLE_HYBRID_URL : GOOGLE_STREETS_URL;
-    tileLayerRef.current = L.tileLayer(nextUrl, {
-      subdomains: ['0', '1', '2', '3'],
-      attribution: 'Google Maps',
-      maxZoom: 21,
-      maxNativeZoom: 20,
-      detectRetina: true,
-    }).addTo(map);
-  }, [mapLayer]);
+    const nextLayer = createGoogleTileLayer(nextUrl).addTo(map);
+    tileLayerRef.current = nextLayer;
+    prefetchSurroundingTiles(map, nextLayer, 3);
+  }, [mapLayer, isFormVisible]);
 
   // Update draggable tactical reticle marker when lat/lng changes
   useEffect(() => {
     const map = miniMapRef.current;
-    if (!map) return;
+    if (!isFormVisible || !map) return;
 
     if (miniMarkerRef.current) {
       miniMarkerRef.current.setLatLng([lat, lng]);
     } else if (hasPinnedLocation) {
-      const pinIcon = L.divIcon({
-        className: 'custom-div-icon',
-        html: `<div style="width:34px;height:34px;border-radius:9999px;background:rgba(5,9,16,0.75);border:2.5px solid #38bdf8;box-shadow:0 0 14px rgba(56,189,248,0.65),0 2px 10px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;cursor:grab;"><span style="width:9px;height:9px;border-radius:9999px;background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span></div>`,
-        iconSize: [34, 34],
-        iconAnchor: [17, 17],
-      });
+      const pinIcon = selectedTypeMeta.pngDataUrl
+        ? L.divIcon({
+            className: 'custom-div-icon',
+            html: `<div style="width:38px;height:48px;display:flex;align-items:center;justify-content:center;cursor:grab;"><img src="${selectedTypeMeta.pngDataUrl}" alt="" draggable="false" style="width:38px;height:48px;object-fit:contain;filter:drop-shadow(0 4px 10px ${selectedTypeMeta.color}99);" /></div>`,
+            iconSize: [38, 48],
+            iconAnchor: [19, 48],
+          })
+        : L.divIcon({
+            className: 'custom-div-icon',
+            html: `<div style="width:34px;height:34px;border-radius:9999px;background:rgba(5,9,16,0.75);border:2.5px solid #38bdf8;box-shadow:0 0 14px rgba(56,189,248,0.65),0 2px 10px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;cursor:grab;"><span style="width:9px;height:9px;border-radius:9999px;background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span></div>`,
+            iconSize: [34, 34],
+            iconAnchor: [17, 17],
+          });
       const marker = L.marker([lat, lng], {
         icon: pinIcon,
         draggable: true,
@@ -263,7 +322,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     if (hasPinnedLocation) {
       map.panTo([lat, lng], { animate: true });
     }
-  }, [lat, lng, hasPinnedLocation, handleManualMapMove]);
+  }, [lat, lng, hasPinnedLocation, handleManualMapMove, isFormVisible]);
 
   const filteredLocations = useMemo(() => {
     const q = locationQuery.trim().toLowerCase();
@@ -274,7 +333,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     );
   }, [locations, locationQuery]);
 
-  const selectedTypeMeta = useMemo(
+  const selectedTypeMeta: EventTypeItem = useMemo(
     () =>
       eventTypes.find((t) => t.name === eventType) || {
         name: eventType || 'בחר סוג אירוע',
@@ -283,6 +342,31 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
       },
     [eventTypes, eventType]
   );
+
+  // Keep report map marker icon synced with selected event type
+  useEffect(() => {
+    const marker = miniMarkerRef.current;
+    if (!marker) return;
+    if (selectedTypeMeta.pngDataUrl) {
+      marker.setIcon(
+        L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="width:38px;height:48px;display:flex;align-items:center;justify-content:center;cursor:grab;"><img src="${selectedTypeMeta.pngDataUrl}" alt="" draggable="false" style="width:38px;height:48px;object-fit:contain;filter:drop-shadow(0 4px 10px ${selectedTypeMeta.color}99);" /></div>`,
+          iconSize: [38, 48],
+          iconAnchor: [19, 48],
+        })
+      );
+    } else {
+      marker.setIcon(
+        L.divIcon({
+          className: 'custom-div-icon',
+          html: `<div style="width:34px;height:34px;border-radius:9999px;background:rgba(5,9,16,0.75);border:2.5px solid #38bdf8;box-shadow:0 0 14px rgba(56,189,248,0.65),0 2px 10px rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;cursor:grab;"><span style="width:9px;height:9px;border-radius:9999px;background:#38bdf8;box-shadow:0 0 8px #38bdf8;"></span></div>`,
+          iconSize: [34, 34],
+          iconAnchor: [17, 17],
+        })
+      );
+    }
+  }, [selectedTypeMeta]);
 
   const handleSelectPresetLocation = (loc: LocationItem) => {
     setLocationName(loc.name);
@@ -363,9 +447,25 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
       return;
     }
 
-    if (needsManualLocationName && !locationName.trim()) {
-      setSubmitError('המיקום הוזז במפה — יש להזין ידנית את שם המיקום לפני השליחה');
-      locationNameInputRef.current?.focus();
+    if ((needsManualLocationName || hasPinnedLocation) && !locationName.trim()) {
+      setNeedsManualLocationName(true);
+      setSubmitError('נבחר מיקום במפה — יש להזין ידנית את שם המיקום לפני השליחה');
+      locationNameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    if (!eventDate) {
+      setSubmitError('יש להזין תאריך אירוע');
+      return;
+    }
+
+    if (!eventTime) {
+      setSubmitError('יש להזין שעת אירוע');
+      return;
+    }
+
+    if (!reporterName.trim()) {
+      setSubmitError('יש להזין שם מדווח');
       return;
     }
 
@@ -439,6 +539,8 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     setNotes('');
     setLocationName('');
     setLocationQuery('');
+    setLat(DEFAULT_CENTER[0]);
+    setLng(DEFAULT_CENTER[1]);
     setHasPinnedLocation(false);
     setIsPresetSelected(false);
     setNeedsManualLocationName(false);
@@ -572,6 +674,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     <>
       <form
         id={formId}
+        noValidate
         onSubmit={handleSubmit}
         className="max-w-5xl lg:max-w-6xl mx-auto space-y-4 sm:space-y-5 pb-20 md:pb-2"
         aria-label="טופס דיווח אירוע חדש"
@@ -640,14 +743,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
                             : undefined
                         }
                       >
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: t.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="text-sm shrink-0" aria-hidden="true">
-                          {t.icon}
-                        </span>
+                        <EventTypeIcon meta={t} size="xs" />
                         <span className="truncate">{t.name}</span>
                       </button>
                     );
@@ -665,12 +761,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
                   className="w-full min-h-11 hud-input rounded-xl px-3.5 py-2.5 text-base sm:text-sm flex items-center justify-between gap-2 cursor-pointer"
                 >
                   <span className="flex items-center gap-2 truncate">
-                    <span
-                      className="w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: selectedTypeMeta.color }}
-                      aria-hidden="true"
-                    />
-                    <span aria-hidden="true">{selectedTypeMeta.icon}</span>
+                    <EventTypeIcon meta={selectedTypeMeta} size="xs" />
                     <span className="font-semibold truncate">{selectedTypeMeta.name}</span>
                   </span>
                   <ChevronDown
@@ -701,14 +792,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
                           t.name === eventType ? 'bg-sky-500/20 font-bold' : ''
                         }`}
                       >
-                        <span
-                          className="w-3 h-3 rounded-full shrink-0"
-                          style={{ backgroundColor: t.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="text-base" aria-hidden="true">
-                          {t.icon}
-                        </span>
+                        <EventTypeIcon meta={t} size="xs" />
                         <span className="truncate">{t.name}</span>
                       </button>
                     ))}
@@ -849,7 +933,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
                     className="mb-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/45 text-amber-300 text-xs font-medium flex items-center gap-2"
                   >
                     <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" aria-hidden="true" />
-                    <span>המיקום הוזז במפה — יש להזין ידנית את שם המיקום</span>
+                    <span>נבחר מיקום ידני במפה — יש להזין את שם המיקום</span>
                   </div>
                 )}
 

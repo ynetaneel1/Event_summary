@@ -6,11 +6,15 @@ import {
   MapPin,
   Moon,
   RefreshCw,
-  Shield,
   Sun,
   Table2,
 } from 'lucide-react';
-import { fetchBootstrapData } from './api';
+import {
+  STORAGE_TOKEN_KEY,
+  fetchBootstrapData,
+  getStoredSessionToken,
+  logoutSession,
+} from './api';
 import { EventDetailModal } from './components/EventDetailModal';
 import { LoginScreen } from './components/LoginScreen';
 import { MapInvestigationTab } from './components/MapInvestigationTab';
@@ -32,8 +36,9 @@ import {
   normalizeLocations,
 } from './utils';
 
-const STORAGE_EMAIL_KEY = 'migdal_oz_user_email';
+const STORAGE_LAST_EMAIL_KEY = 'migdal_oz_last_email';
 const STORAGE_THEME_KEY = 'migdal_oz_theme';
+const ADMIN_ROLES = ['admin', 'אדמין', 'מנהל', 'קבט', 'חמל', 'commander', 'manager'];
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -58,8 +63,9 @@ export function App() {
     return saved === 'light' ? 'light' : 'dark';
   });
 
-  const [savedEmail, setSavedEmail] = useState<string>(
-    () => localStorage.getItem(STORAGE_EMAIL_KEY) || ''
+  const [sessionToken, setSessionToken] = useState<string>(() => getStoredSessionToken());
+  const [lastEmail, setLastEmail] = useState<string>(
+    () => localStorage.getItem(STORAGE_LAST_EMAIL_KEY) || ''
   );
   const [user, setUser] = useState<UserInfo | null>(null);
   const [events, setEvents] = useState<SecurityEvent[]>([]);
@@ -111,17 +117,10 @@ export function App() {
   };
 
   const roleLower = (user?.role || '').trim().toLowerCase();
-  const isViewer = roleLower === 'viewer';
-  const canViewInvestigation = [
-    'admin',
-    'commander',
-    'manager',
-    'viewer',
-    'מנהל',
-    'קבט',
-    'חמל',
-  ].includes(roleLower);
-  const canReport = !isViewer;
+  const isAdmin = ADMIN_ROLES.includes(roleLower);
+  const canViewInvestigation = isAdmin;
+  const canReport = true;
+  const roleDisplayLabel = isAdmin ? 'אדמין' : 'מאבטח';
 
   const toggleTheme = () => {
     setTheme((prev) => {
@@ -135,7 +134,8 @@ export function App() {
     document.documentElement.style.colorScheme = theme;
   }, [theme]);
 
-  const loadUserData = useCallback(async (email: string, isRefresh = false) => {
+  const loadUserData = useCallback(async (token: string, isRefresh = false) => {
+    if (!token) return;
     if (isRefresh) {
       setRefreshing(true);
     } else {
@@ -144,25 +144,31 @@ export function App() {
     setAuthError(null);
 
     try {
-      const data = await fetchBootstrapData(email);
+      const data = await fetchBootstrapData(token);
       if (!data.user) {
         throw new Error('לא התקבלו פרטי משתמש מהשרת');
       }
 
-      localStorage.setItem(STORAGE_EMAIL_KEY, email);
-      setSavedEmail(email);
+      const userIsAdmin = ADMIN_ROLES.includes((data.user.role || '').trim().toLowerCase());
+      localStorage.setItem(STORAGE_TOKEN_KEY, token);
+      if (data.user.email) {
+        localStorage.setItem(STORAGE_LAST_EMAIL_KEY, data.user.email);
+        setLastEmail(data.user.email);
+      }
+      setSessionToken(token);
       setUser(data.user);
-      setEvents(normalizeEvents(data.events || []));
+      setEvents(userIsAdmin ? normalizeEvents(data.events || []) : []);
       setLocations(normalizeLocations(data.locations || []));
       setEventTypes(normalizeEventTypes(data.eventTypes || []));
 
-      if (!isRefresh) {
-        const viewer = data.user.role?.toLowerCase() === 'viewer';
-        setActiveTab(viewer ? 'map' : 'report');
+      if (!isRefresh || !userIsAdmin) {
+        setActiveTab('report');
       }
     } catch (err) {
       setAuthError((err as Error).message || 'שגיאה בהתחברות למערכת');
       if (!isRefresh) {
+        localStorage.removeItem(STORAGE_TOKEN_KEY);
+        setSessionToken('');
         setUser(null);
       }
     } finally {
@@ -172,17 +178,22 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (savedEmail && !user) {
-      loadUserData(savedEmail);
+    // Clean up legacy email-only auto-login key if present
+    localStorage.removeItem('migdal_oz_user_email');
+    if (sessionToken && !user) {
+      loadUserData(sessionToken);
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLogout = () => {
-    localStorage.removeItem(STORAGE_EMAIL_KEY);
-    setSavedEmail('');
+    const tokenToRevoke = sessionToken;
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+    setSessionToken('');
     setUser(null);
     setEvents([]);
     setAuthError(null);
+    setActiveTab('report');
+    void logoutSession(tokenToRevoke);
   };
 
   const handleEventCreated = (newEvent: SecurityEvent) => {
@@ -221,12 +232,16 @@ export function App() {
     return (
       <div className={themeClass}>
         <LoginScreen
-          initialEmail={savedEmail}
+          initialEmail={lastEmail}
           loading={loading}
           error={authError}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onLogin={(email) => loadUserData(email)}
+          onAuthenticated={(token, email) => {
+            localStorage.setItem(STORAGE_LAST_EMAIL_KEY, email);
+            setLastEmail(email);
+            void loadUserData(token);
+          }}
         />
       </div>
     );
@@ -239,8 +254,12 @@ export function App() {
         <div className="max-w-[1600px] mx-auto px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 sm:gap-4">
           {/* Brand */}
           <div className="flex items-center gap-2.5 min-w-0 shrink-0">
-            <div className="w-9 h-9 shrink-0 rounded-xl bg-sky-500/15 border border-sky-400/35 flex items-center justify-center relative">
-              <Shield className="w-5 h-5 text-sky-400" aria-hidden="true" />
+            <div className="w-10 h-10 shrink-0 rounded-xl border border-sky-400/35 relative p-0.5 bg-[var(--bg-elevated)] shadow-sm">
+              <img
+                src="/logo.png"
+                alt="לוגו ביטחון מגדל עוז"
+                className="w-full h-full object-cover rounded-[10px]"
+              />
               <span
                 className="hud-live-dot absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981] ring-2 ring-[var(--bg-secondary)]"
                 aria-hidden="true"
@@ -251,7 +270,7 @@ export function App() {
                 ביטחון מגדל עוז
               </div>
               <div className="text-[11px] truncate" style={{ color: 'var(--text-secondary)' }}>
-                {user.name} • <span className="text-sky-400 font-semibold">{user.role}</span>
+                {user.name} • <span className="text-sky-400 font-semibold">{roleDisplayLabel}</span>
               </div>
             </div>
           </div>
@@ -301,7 +320,7 @@ export function App() {
 
             <button
               type="button"
-              onClick={() => loadUserData(user.email, true)}
+              onClick={() => loadUserData(sessionToken, true)}
               disabled={refreshing}
               aria-label="רענן נתונים מהשרת"
               className="touch-target p-2 rounded-full hud-elevated hover:border-sky-400/50 transition cursor-pointer flex items-center justify-center"
@@ -409,12 +428,14 @@ export function App() {
         </div>
       </nav>
 
-      {/* Event InfoWindow / Modal */}
-      <EventDetailModal
-        event={selectedEvent}
-        eventTypes={eventTypes}
-        onClose={() => setSelectedEvent(null)}
-      />
+      {/* Event InfoWindow / Modal (Admin only) */}
+      {isAdmin && (
+        <EventDetailModal
+          event={selectedEvent}
+          eventTypes={eventTypes}
+          onClose={() => setSelectedEvent(null)}
+        />
+      )}
     </div>
   );
 }

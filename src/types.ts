@@ -2,16 +2,35 @@ export type ThemeMode = 'dark' | 'light';
 
 export type TabId = 'report' | 'map' | 'table';
 
+export type UserRole = 'admin' | 'guard' | string;
+
 export interface UserInfo {
   email: string;
   name: string;
-  role: string;
+  role: UserRole;
+}
+
+export interface RequestOtpResponse {
+  status: string;
+  message?: string;
+}
+
+export interface VerifyOtpResponse {
+  status: string;
+  message?: string;
+  token?: string;
+  user?: UserInfo;
 }
 
 export interface EventTypeItem {
   name: string;
   color: string;
   icon: string;
+  id?: string;
+  order?: number;
+  severity?: 'חריג' | 'גבוהה' | 'בינונית' | 'נמוכה' | string;
+  description?: string;
+  pngDataUrl?: string;
 }
 
 export interface LocationItem {
@@ -64,6 +83,7 @@ export interface SubmitMediaPayload {
 }
 
 export interface SubmitEventPayload {
+  token?: string;
   email: string;
   Event_Date: string;
   Event_Time: string;

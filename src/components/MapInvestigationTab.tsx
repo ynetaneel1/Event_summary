@@ -37,6 +37,7 @@ import {
   getMediaVideoInfo,
   isVideoMedia,
 } from '../utils';
+import { EventTypeIcon } from './EventTypeIcon';
 
 interface MapInvestigationTabProps {
   events: SecurityEvent[];
@@ -509,14 +510,29 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         const meta = getEventTypeMeta(ev.Event_Type, eventTypes);
         const isSelected = popupEvent?.id === ev.id;
         const pinScale = isSelected ? scale * 1.18 : scale;
-        const pinW = Math.round(34 * pinScale);
-        const pinH = Math.round(42 * pinScale);
-        const glyph = getEventGlyphSvg(ev.Event_Type, isSelected ? '#ffffff' : meta.color);
+        const pinW = Math.round((meta.pngDataUrl ? 38 : 34) * pinScale);
+        const pinH = Math.round((meta.pngDataUrl ? 48 : 42) * pinScale);
 
         const el = document.createElement('button');
         el.type = 'button';
         el.setAttribute('aria-label', `${ev.Event_Type} — ${ev.Location_Name || ''}`);
         el.style.cssText = `width:${pinW}px;height:${pinH}px;background:transparent;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;`;
+        const pinVisualHtml = meta.pngDataUrl
+          ? `<img src="${meta.pngDataUrl}" alt="" draggable="false" style="position:relative;width:${pinW}px;height:${pinH}px;object-fit:contain;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);" />`
+          : (() => {
+              const glyph = getEventGlyphSvg(ev.Event_Type, isSelected ? '#ffffff' : meta.color);
+              return `<svg viewBox="0 0 40 48" width="${pinW}" height="${pinH}" style="position:relative;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);overflow:visible;">
+                <path
+                  d="M20 2C11.16 2 4 9.16 4 18C4 28.5 16.5 41.2 19.2 44.1C19.63 44.56 20.37 44.56 20.8 44.1C23.5 41.2 36 28.5 36 18C36 9.16 28.84 2 20 2Z"
+                  fill="${isSelected ? meta.color : '#09111e'}"
+                  stroke="${isSelected ? '#ffffff' : meta.color}"
+                  stroke-width="2.4"
+                />
+                <circle cx="20" cy="18" r="11.5" fill="${isSelected ? 'rgba(9,17,30,0.38)' : 'rgba(255,255,255,0.03)'}" stroke="${isSelected ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.12)'}" stroke-width="0.9"/>
+                ${glyph}
+              </svg>`;
+            })();
+
         el.innerHTML = `
           <div style="position:relative;width:${pinW}px;height:${pinH}px;display:flex;align-items:center;justify-content:center;" title="${ev.Event_Type}">
             ${
@@ -524,16 +540,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 ? `<div class="hud-marker-ring" style="position:absolute;top:${Math.round(pinW * 0.08)}px;left:50%;width:${pinW}px;height:${pinW}px;margin-left:-${Math.round(pinW / 2)}px;border-radius:9999px;background:${meta.color};opacity:0.55;"></div>`
                 : ''
             }
-            <svg viewBox="0 0 40 48" width="${pinW}" height="${pinH}" style="position:relative;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);overflow:visible;">
-              <path
-                d="M20 2C11.16 2 4 9.16 4 18C4 28.5 16.5 41.2 19.2 44.1C19.63 44.56 20.37 44.56 20.8 44.1C23.5 41.2 36 28.5 36 18C36 9.16 28.84 2 20 2Z"
-                fill="${isSelected ? meta.color : '#09111e'}"
-                stroke="${isSelected ? '#ffffff' : meta.color}"
-                stroke-width="2.4"
-              />
-              <circle cx="20" cy="18" r="11.5" fill="${isSelected ? 'rgba(9,17,30,0.38)' : 'rgba(255,255,255,0.03)'}" stroke="${isSelected ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.12)'}" stroke-width="0.9"/>
-              ${glyph}
-            </svg>
+            ${pinVisualHtml}
           </div>
         `;
 
@@ -671,14 +678,14 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0 border"
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0 border"
               style={{
                 backgroundColor: `${meta.color}24`,
                 borderColor: `${meta.color}70`,
                 boxShadow: `0 0 12px ${meta.color}30`,
               }}
             >
-              {meta.icon}
+              <EventTypeIcon meta={meta} size="sm" />
             </span>
             <div className="min-w-0">
               <div className="text-sm font-extrabold truncate">{ev.Event_Type}</div>
@@ -1371,13 +1378,13 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                       }}
                     >
                       <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-sm shrink-0 border mt-0.5"
+                        className="w-9 h-9 rounded-lg flex items-center justify-center text-sm shrink-0 border mt-0.5"
                         style={{
                           backgroundColor: `${meta.color}22`,
                           borderColor: `${meta.color}55`,
                         }}
                       >
-                        {meta.icon}
+                        <EventTypeIcon meta={meta} size="xs" />
                       </span>
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center justify-between gap-2">
@@ -1478,13 +1485,13 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-base shrink-0 border"
+                        className="w-9 h-9 rounded-lg flex items-center justify-center text-base shrink-0 border"
                         style={{
                           backgroundColor: `${meta.color}22`,
                           borderColor: `${meta.color}66`,
                         }}
                       >
-                        {meta.icon}
+                        <EventTypeIcon meta={meta} size="xs" />
                       </span>
                       <div className="min-w-0">
                         <div className="text-sm font-bold truncate">{ev.Event_Type}</div>

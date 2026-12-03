@@ -1,9 +1,19 @@
-const CACHE_NAME = 'migdal-oz-c2-v1';
+const CACHE_NAME = 'migdal-oz-c2-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/manifest.webmanifest']))
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        cache.addAll([
+          '/',
+          '/manifest.webmanifest',
+          '/logo.png',
+          '/pwa-192.png',
+          '/pwa-512.png',
+        ])
+      )
   );
 });
 

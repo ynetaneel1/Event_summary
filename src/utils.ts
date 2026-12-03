@@ -6,6 +6,7 @@ import type {
   SecurityEvent,
   SubmitMediaPayload,
 } from './types';
+import { EVENT_TYPE_CATALOG, findCatalogEntry } from './data/eventTypeCatalog';
 
 export const DEFAULT_CENTER: [number, number] = [31.6410, 35.1430];
 
@@ -96,24 +97,53 @@ export function parseEventTimestamp(dateStr: string, timeStr: string): number {
 }
 
 export function normalizeEventTypes(raw: unknown[]): EventTypeItem[] {
-  if (!Array.isArray(raw)) return [];
+  const fromCatalog = (name: string, fallbackColor: string, fallbackIcon: string): EventTypeItem => {
+    const entry = findCatalogEntry(name);
+    if (!entry) {
+      return { name, color: fallbackColor, icon: fallbackIcon };
+    }
+    return {
+      name,
+      color: entry.color_hex || fallbackColor,
+      icon: fallbackIcon,
+      id: entry.id,
+      order: entry.order,
+      severity: entry.default_severity,
+      description: entry.description,
+      pngDataUrl: entry.png_data_url,
+    };
+  };
+
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return EVENT_TYPE_CATALOG.map((entry) => ({
+      name: entry.event_type,
+      color: entry.color_hex,
+      icon: '🛡️',
+      id: entry.id,
+      order: entry.order,
+      severity: entry.default_severity,
+      description: entry.description,
+      pngDataUrl: entry.png_data_url,
+    }));
+  }
+
   return raw
     .map((item) => {
       if (typeof item === 'string') {
-        return { name: item, color: '#38bdf8', icon: '🛡️' };
+        const name = item.trim();
+        return name ? fromCatalog(name, '#38bdf8', '🛡️') : null;
       }
       const obj = (item || {}) as Record<string, unknown>;
       const name = String(
         obj.name ?? obj.Event_Type ?? obj.eventType ?? obj.type ?? obj.label ?? ''
       ).trim();
       if (!name) return null;
-      return {
-        name,
-        color: String(obj.color ?? obj.Color ?? '#38bdf8').trim() || '#38bdf8',
-        icon: String(obj.icon ?? obj.Icon ?? '🛡️').trim() || '🛡️',
-      };
+      const fallbackColor = String(obj.color ?? obj.Color ?? '#38bdf8').trim() || '#38bdf8';
+      const fallbackIcon = String(obj.icon ?? obj.Icon ?? '🛡️').trim() || '🛡️';
+      return fromCatalog(name, fallbackColor, fallbackIcon);
     })
-    .filter((x): x is EventTypeItem => x !== null);
+    .filter((x): x is EventTypeItem => x !== null)
+    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
 }
 
 export function normalizeLocations(raw: unknown[]): LocationItem[] {
@@ -394,5 +424,18 @@ export function getEventTypeMeta(
 ): EventTypeItem {
   const found = eventTypes.find((t) => t.name === eventTypeName);
   if (found) return found;
+  const catalogEntry = findCatalogEntry(eventTypeName);
+  if (catalogEntry) {
+    return {
+      name: catalogEntry.event_type,
+      color: catalogEntry.color_hex,
+      icon: '🛡️',
+      id: catalogEntry.id,
+      order: catalogEntry.order,
+      severity: catalogEntry.default_severity,
+      description: catalogEntry.description,
+      pngDataUrl: catalogEntry.png_data_url,
+    };
+  }
   return { name: eventTypeName || 'כללי', color: '#38bdf8', icon: '🛡️' };
 }

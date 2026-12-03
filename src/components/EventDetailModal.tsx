@@ -21,6 +21,7 @@ import {
   getMediaVideoInfo,
   isVideoMedia,
 } from '../utils';
+import { EventTypeIcon, getSeverityBadgeStyle } from './EventTypeIcon';
 
 interface EventDetailModalProps {
   event: SecurityEvent | null;
@@ -128,12 +129,26 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
                 borderColor: `${meta.color}66`,
               }}
             >
-              {meta.icon}
+              <EventTypeIcon meta={meta} size="sm" />
             </span>
             <div className="min-w-0">
-              <h1 id={titleId} className="text-base sm:text-lg font-bold truncate">
-                {event.Event_Type}
-              </h1>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 id={titleId} className="text-base sm:text-lg font-bold truncate">
+                  {event.Event_Type}
+                </h1>
+                {meta.severity && (
+                  <span
+                    className="px-2 py-0.5 rounded-md text-[11px] font-bold border shrink-0"
+                    style={{
+                      backgroundColor: getSeverityBadgeStyle(meta.severity).bg,
+                      color: getSeverityBadgeStyle(meta.severity).text,
+                      borderColor: getSeverityBadgeStyle(meta.severity).border,
+                    }}
+                  >
+                    {meta.severity}
+                  </span>
+                )}
+              </div>
               <div
                 className="flex flex-wrap items-center gap-3 text-xs mt-0.5"
                 style={{ color: 'var(--text-secondary)' }}

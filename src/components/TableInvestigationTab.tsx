@@ -16,6 +16,7 @@ import type {
   SecurityEvent,
 } from '../types';
 import { formatDisplayDate, getEventTypeMeta, getTodayDateStr } from '../utils';
+import { EventTypeIcon, getSeverityBadgeStyle } from './EventTypeIcon';
 import { FilterToolbar } from './FilterToolbar';
 
 interface TableInvestigationTabProps {
@@ -127,16 +128,30 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
                 style={{ borderRightWidth: '4px', borderRightColor: meta.color }}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border"
-                    style={{
-                      backgroundColor: `${meta.color}18`,
-                      borderColor: `${meta.color}55`,
-                    }}
-                  >
-                    <span aria-hidden="true">{meta.icon}</span>
-                    <span>{ev.Event_Type}</span>
-                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold border"
+                      style={{
+                        backgroundColor: `${meta.color}18`,
+                        borderColor: `${meta.color}55`,
+                      }}
+                    >
+                      <EventTypeIcon meta={meta} size="xs" />
+                      <span>{ev.Event_Type}</span>
+                    </span>
+                    {meta.severity && (
+                      <span
+                        className="px-2 py-0.5 rounded-md text-[10px] font-bold border"
+                        style={{
+                          backgroundColor: getSeverityBadgeStyle(meta.severity).bg,
+                          color: getSeverityBadgeStyle(meta.severity).text,
+                          borderColor: getSeverityBadgeStyle(meta.severity).border,
+                        }}
+                      >
+                        {meta.severity}
+                      </span>
+                    )}
+                  </div>
 
                   <div className="flex items-center gap-2 shrink-0">
                     {ev.Media_JSON.length > 0 && (
@@ -239,16 +254,30 @@ export const TableInvestigationTab: React.FC<TableInvestigationTabProps> = ({
                       </td>
 
                       <td className="py-3 px-3.5 whitespace-nowrap">
-                        <span
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border"
-                          style={{
-                            backgroundColor: `${meta.color}18`,
-                            borderColor: `${meta.color}55`,
-                          }}
-                        >
-                          <span aria-hidden="true">{meta.icon}</span>
-                          <span>{ev.Event_Type}</span>
-                        </span>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border"
+                            style={{
+                              backgroundColor: `${meta.color}18`,
+                              borderColor: `${meta.color}55`,
+                            }}
+                          >
+                            <EventTypeIcon meta={meta} size="xs" />
+                            <span>{ev.Event_Type}</span>
+                          </span>
+                          {meta.severity && (
+                            <span
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold border"
+                              style={{
+                                backgroundColor: getSeverityBadgeStyle(meta.severity).bg,
+                                color: getSeverityBadgeStyle(meta.severity).text,
+                                borderColor: getSeverityBadgeStyle(meta.severity).border,
+                              }}
+                            >
+                              {meta.severity}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-3.5 max-w-[180px] truncate font-medium">
