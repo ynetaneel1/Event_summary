@@ -10,6 +10,7 @@ import {
   ChevronRight,
   Clock,
   Crosshair,
+  EyeOff,
   Flame,
   Layers,
   ListFilter,
@@ -19,6 +20,7 @@ import {
   Satellite,
   Search,
   SlidersHorizontal,
+  Tag,
   X,
 } from 'lucide-react';
 import type {
@@ -47,6 +49,7 @@ interface MapInvestigationTabProps {
   eventTypes: EventTypeItem[];
   locations: LocationItem[];
   onSelectEvent: (ev: SecurityEvent) => void;
+  restrictedMode?: boolean;
 }
 
 interface EventCluster {
@@ -54,6 +57,10 @@ interface EventCluster {
   lng: number;
   events: SecurityEvent[];
 }
+
+const DEFAULT_TERRAIN_EXAGGERATION = 1.5;
+const MAX_TERRAIN_EXAGGERATION = 2.5;
+const RING_ZOOM_THRESHOLD = 15.2;
 
 const QUICK_PRESETS: { id: DatePreset; label: string }[] = [
   { id: 'all', label: 'הכל' },
@@ -95,12 +102,17 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
   eventTypes,
   locations,
   onSelectEvent,
+  restrictedMode = false,
 }) => {
   const [clusterRadius, setClusterRadius] = useState<number>(45);
+  const [clusterRingMode, setClusterRingMode] = useState<boolean>(true);
   const [heatmapEnabled, setHeatmapEnabled] = useState<boolean>(false);
+  const [heatmapOnly, setHeatmapOnly] = useState<boolean>(false);
+  const [heatmapSensitivity, setHeatmapSensitivity] = useState<number>(4.5);
+  const [showEventLabels, setShowEventLabels] = useState<boolean>(false);
   const [baseLayer, setBaseLayer] = useState<'satellite' | 'street'>('satellite');
   const [is3D, setIs3D] = useState<boolean>(true);
-  const [terrainExaggeration, setTerrainExaggeration] = useState<number>(3.5);
+  const [terrainExaggeration, setTerrainExaggeration] = useState<number>(DEFAULT_TERRAIN_EXAGGERATION);
   const [bearingAngle, setBearingAngle] = useState<number>(-15);
   const [pitchAngle, setPitchAngle] = useState<number>(62);
   const [show3DControls, setShow3DControls] = useState<boolean>(false);
@@ -133,7 +145,6 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
 
-  const isNightFilter = filters.timeFrom === '22:00' && filters.timeTo === '04:00';
   const crossesMidnight =
     filters.timeFrom && filters.timeTo && filters.timeFrom > filters.timeTo;
 
@@ -220,7 +231,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         },
         terrain: {
           source: 'terrainDem',
-          exaggeration: 3.5,
+          exaggeration: DEFAULT_TERRAIN_EXAGGERATION,
         },
         layers: [
           {
@@ -285,7 +296,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
 
     map.on('load', () => {
       try {
-        map.setTerrain({ source: 'terrainDem', exaggeration: 3.5 });
+        map.setTerrain({ source: 'terrainDem', exaggeration: DEFAULT_TERRAIN_EXAGGERATION });
       } catch {
         // Fallback cleanly if WebGL terrain is unavailable on older devices
       }
@@ -301,24 +312,31 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         source: 'events-heat',
         layout: { visibility: 'none' },
         paint: {
-          'heatmap-weight': 1,
-          'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 10, 1, 17, 2.6],
-          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 10, 18, 17, 42],
-          'heatmap-opacity': 0.78,
+          // Use true proportional weight relative to the map's peak hotspot
+          'heatmap-weight': ['coalesce', ['get', 'weight'], 0.05],
+          // Controlled by the user's sensitivity slider (default 4.5x)
+          'heatmap-intensity': 4.5,
+          // Wide, smooth radius so adjacent areas bridge into continuous heat waves
+          'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 10, 34, 13, 52, 15, 76, 17, 110],
+          'heatmap-opacity': 0.8,
           'heatmap-color': [
             'interpolate',
             ['linear'],
             ['heatmap-density'],
             0,
             'rgba(56, 189, 248, 0)',
-            0.25,
-            'rgba(56, 189, 248, 0.55)',
-            0.55,
-            'rgba(245, 158, 11, 0.78)',
-            0.85,
+            0.08,
+            'rgba(56, 189, 248, 0.24)',
+            0.22,
+            'rgba(34, 211, 238, 0.48)',
+            0.42,
+            'rgba(250, 204, 21, 0.68)',
+            0.65,
+            'rgba(249, 115, 22, 0.82)',
+            0.86,
             'rgba(239, 68, 68, 0.92)',
             1,
-            '#ffffff',
+            'rgba(255, 247, 237, 0.96)',
           ],
         },
       });
@@ -440,31 +458,52 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
     );
   }, [baseLayer, mapReady]);
 
-  // Update WebGL Heatmap data & visibility
+  // Update WebGL Heatmap data & visibility (globally normalized across all events)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     const src = map.getSource('events-heat') as maplibregl.GeoJSONSource | undefined;
     if (src) {
+      const validEvents = filteredEvents.filter(
+        (e) => Number.isFinite(e.Lat) && Number.isFinite(e.Lng)
+      );
+
+      // Normalize every event equally against the true peak hotspot concentration
+      // across the currently displayed events. That way only the most significant area
+      // reaches maximum heat, while secondary areas stay proportionally cooler and blend
+      // into continuous heat waves.
+      const cellDeg = 0.0025;
+      const cellCounts = new Map<string, number>();
+      for (const ev of validEvents) {
+        const key = `${Math.round(ev.Lat / cellDeg)}:${Math.round(ev.Lng / cellDeg)}`;
+        cellCounts.set(key, (cellCounts.get(key) || 0) + 1);
+      }
+      let maxLocalCount = 1;
+      for (const count of cellCounts.values()) {
+        if (count > maxLocalCount) maxLocalCount = count;
+      }
+
+      const peakDenom = Math.max(3, maxLocalCount);
+      const uniformWeight = 1 / peakDenom;
+
       src.setData({
         type: 'FeatureCollection',
-        features: filteredEvents
-          .filter((e) => Number.isFinite(e.Lat) && Number.isFinite(e.Lng))
-          .map((e) => ({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [e.Lng, e.Lat] },
-            properties: {},
-          })),
+        features: validEvents.map((e) => ({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [e.Lng, e.Lat] },
+          properties: { weight: uniformWeight },
+        })),
       });
     }
     if (map.getLayer('events-heatmap-layer')) {
       map.setLayoutProperty(
         'events-heatmap-layer',
         'visibility',
-        heatmapEnabled ? 'visible' : 'none'
+        heatmapEnabled || heatmapOnly ? 'visible' : 'none'
       );
+      map.setPaintProperty('events-heatmap-layer', 'heatmap-intensity', heatmapSensitivity);
     }
-  }, [heatmapEnabled, filteredEvents, mapReady]);
+  }, [heatmapEnabled, heatmapOnly, heatmapSensitivity, filteredEvents, mapReady]);
 
   // Compute & render pixel clusters with zoom-responsive Tactical SVG Pins
   const renderClusters = useCallback(() => {
@@ -473,6 +512,8 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
 
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
+
+    if (heatmapOnly) return;
 
     const threshold = clusterRadius === 0 ? 2 : clusterRadius;
     const clusters: { px: maplibregl.Point; items: SecurityEvent[] }[] = [];
@@ -504,59 +545,131 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
     const isCompactViewport = (mapContainerRef.current?.clientWidth || 1000) < 640;
     const scale = getZoomScale(currentZoom, isCompactViewport);
 
+    const addSingleEventMarker = (
+      ev: SecurityEvent,
+      lngLat: [number, number],
+      ringScaleFactor = 1
+    ) => {
+      const meta = getEventTypeMeta(ev.Event_Type, eventTypes);
+      const isSelected = popupEvent?.id === ev.id;
+      const pinScale = (isSelected ? scale * 1.18 : scale) * ringScaleFactor;
+      const pinW = Math.round((meta.pngDataUrl ? 38 : 34) * pinScale);
+      const pinH = Math.round((meta.pngDataUrl ? 48 : 42) * pinScale);
+
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute('aria-label', `${ev.Event_Type} — ${ev.Location_Name || ''}`);
+      el.style.cssText = `width:${pinW}px;height:${pinH}px;background:transparent;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;overflow:visible;`;
+      const pinVisualHtml = meta.pngDataUrl
+        ? `<img src="${meta.pngDataUrl}" alt="" draggable="false" style="position:relative;width:${pinW}px;height:${pinH}px;object-fit:contain;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);" />`
+        : (() => {
+            const glyph = getEventGlyphSvg(ev.Event_Type, isSelected ? '#ffffff' : meta.color);
+            return `<svg viewBox="0 0 40 48" width="${pinW}" height="${pinH}" style="position:relative;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);overflow:visible;">
+              <path
+                d="M20 2C11.16 2 4 9.16 4 18C4 28.5 16.5 41.2 19.2 44.1C19.63 44.56 20.37 44.56 20.8 44.1C23.5 41.2 36 28.5 36 18C36 9.16 28.84 2 20 2Z"
+                fill="${isSelected ? meta.color : '#09111e'}"
+                stroke="${isSelected ? '#ffffff' : meta.color}"
+                stroke-width="2.4"
+              />
+              <circle cx="20" cy="18" r="11.5" fill="${isSelected ? 'rgba(9,17,30,0.38)' : 'rgba(255,255,255,0.03)'}" stroke="${isSelected ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.12)'}" stroke-width="0.9"/>
+              ${glyph}
+            </svg>`;
+          })();
+
+      const labelHtml = showEventLabels
+        ? `<div style="position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:3px;padding:2px 6px;border-radius:6px;background:rgba(9,17,30,0.88);border:1px solid ${meta.color}99;color:#f8fafc;font-size:10px;font-weight:700;line-height:1.2;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,0.45);direction:rtl;">${ev.Event_Type}</div>`
+        : '';
+
+      el.innerHTML = `
+        <div style="position:relative;width:${pinW}px;height:${pinH}px;display:flex;align-items:center;justify-content:center;overflow:visible;" title="${ev.Event_Type}">
+          ${labelHtml}
+          ${
+            isSelected
+              ? `<div class="hud-marker-ring" style="position:absolute;top:${Math.round(pinW * 0.08)}px;left:50%;width:${pinW}px;height:${pinW}px;margin-left:-${Math.round(pinW / 2)}px;border-radius:9999px;background:${meta.color};opacity:0.55;"></div>`
+              : ''
+          }
+          ${pinVisualHtml}
+        </div>
+      `;
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setActiveCluster(null);
+        setFiltersOpen(false);
+        setPopupEvent(ev);
+        setPopupMediaIndex(0);
+        setMediaFallbackIdx(0);
+      });
+
+      const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat(lngLat)
+        .addTo(map);
+      markersRef.current.push(marker);
+    };
+
     for (const cluster of finalClusters) {
       if (cluster.events.length === 1) {
         const ev = cluster.events[0];
-        const meta = getEventTypeMeta(ev.Event_Type, eventTypes);
-        const isSelected = popupEvent?.id === ev.id;
-        const pinScale = isSelected ? scale * 1.18 : scale;
-        const pinW = Math.round((meta.pngDataUrl ? 38 : 34) * pinScale);
-        const pinH = Math.round((meta.pngDataUrl ? 48 : 42) * pinScale);
+        addSingleEventMarker(ev, [ev.Lng, ev.Lat]);
+      } else if (clusterRingMode && clusterRadius > 0 && currentZoom >= RING_ZOOM_THRESHOLD) {
+        const count = cluster.events.length;
+        const centerPt = map.project([cluster.lng, cluster.lat]);
+        const ringPositions: { x: number; y: number }[] = [];
 
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.setAttribute('aria-label', `${ev.Event_Type} — ${ev.Location_Name || ''}`);
-        el.style.cssText = `width:${pinW}px;height:${pinH}px;background:transparent;border:0;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center;`;
-        const pinVisualHtml = meta.pngDataUrl
-          ? `<img src="${meta.pngDataUrl}" alt="" draggable="false" style="position:relative;width:${pinW}px;height:${pinH}px;object-fit:contain;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);" />`
-          : (() => {
-              const glyph = getEventGlyphSvg(ev.Event_Type, isSelected ? '#ffffff' : meta.color);
-              return `<svg viewBox="0 0 40 48" width="${pinW}" height="${pinH}" style="position:relative;filter:drop-shadow(0 4px ${isSelected ? '12px' : '7px'} ${meta.color}99);overflow:visible;">
-                <path
-                  d="M20 2C11.16 2 4 9.16 4 18C4 28.5 16.5 41.2 19.2 44.1C19.63 44.56 20.37 44.56 20.8 44.1C23.5 41.2 36 28.5 36 18C36 9.16 28.84 2 20 2Z"
-                  fill="${isSelected ? meta.color : '#09111e'}"
-                  stroke="${isSelected ? '#ffffff' : meta.color}"
-                  stroke-width="2.4"
-                />
-                <circle cx="20" cy="18" r="11.5" fill="${isSelected ? 'rgba(9,17,30,0.38)' : 'rgba(255,255,255,0.03)'}" stroke="${isSelected ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.12)'}" stroke-width="0.9"/>
-                ${glyph}
-              </svg>`;
-            })();
+        if (count <= 12) {
+          const radius = Math.max(42, Math.min(82, count * 7));
+          for (let i = 0; i < count; i++) {
+            const angle = (2 * Math.PI * i) / count - Math.PI / 2;
+            ringPositions.push({
+              x: Math.cos(angle) * radius,
+              y: Math.sin(angle) * radius,
+            });
+          }
+        } else {
+          // Two concentric rings if many events are in one spot so all show at once
+          const innerCount = 8;
+          const outerCount = count - innerCount;
+          const innerR = 44;
+          const outerR = Math.max(82, Math.min(118, outerCount * 6));
+          for (let i = 0; i < innerCount; i++) {
+            const angle = (2 * Math.PI * i) / innerCount - Math.PI / 2;
+            ringPositions.push({ x: Math.cos(angle) * innerR, y: Math.sin(angle) * innerR });
+          }
+          for (let i = 0; i < outerCount; i++) {
+            const angle = (2 * Math.PI * i) / outerCount - Math.PI / 2;
+            ringPositions.push({ x: Math.cos(angle) * outerR, y: Math.sin(angle) * outerR });
+          }
+        }
 
-        el.innerHTML = `
-          <div style="position:relative;width:${pinW}px;height:${pinH}px;display:flex;align-items:center;justify-content:center;" title="${ev.Event_Type}">
-            ${
-              isSelected
-                ? `<div class="hud-marker-ring" style="position:absolute;top:${Math.round(pinW * 0.08)}px;left:50%;width:${pinW}px;height:${pinW}px;margin-left:-${Math.round(pinW / 2)}px;border-radius:9999px;background:${meta.color};opacity:0.55;"></div>`
-                : ''
-            }
-            ${pinVisualHtml}
-          </div>
+        const maxR = Math.max(...ringPositions.map((p) => Math.hypot(p.x, p.y))) + 8;
+        const svgSize = Math.ceil(maxR * 2);
+        const half = svgSize / 2;
+        const spokesHtml = ringPositions
+          .map(
+            (p) =>
+              `<line x1="${half}" y1="${half}" x2="${half + p.x}" y2="${half + p.y}" stroke="rgba(56,189,248,0.45)" stroke-width="1.3" stroke-dasharray="3 3" />`
+          )
+          .join('');
+
+        const hubEl = document.createElement('div');
+        hubEl.style.cssText = `width:${svgSize}px;height:${svgSize}px;pointer-events:none;`;
+        hubEl.innerHTML = `
+          <svg width="${svgSize}" height="${svgSize}" viewBox="0 0 ${svgSize} ${svgSize}" style="overflow:visible;">
+            ${spokesHtml}
+            <circle cx="${half}" cy="${half}" r="${Math.round(maxR - 8)}" fill="none" stroke="rgba(56,189,248,0.22)" stroke-width="1" />
+            <circle cx="${half}" cy="${half}" r="5" fill="#09111e" stroke="#38bdf8" stroke-width="2" />
+          </svg>
         `;
-
-        el.addEventListener('click', (e) => {
-          e.stopPropagation();
-          setActiveCluster(null);
-          setFiltersOpen(false);
-          setPopupEvent(ev);
-          setPopupMediaIndex(0);
-          setMediaFallbackIdx(0);
-        });
-
-        const marker = new maplibregl.Marker({ element: el, anchor: 'bottom' })
-          .setLngLat([ev.Lng, ev.Lat])
+        const hubMarker = new maplibregl.Marker({ element: hubEl, anchor: 'center' })
+          .setLngLat([cluster.lng, cluster.lat])
           .addTo(map);
-        markersRef.current.push(marker);
+        markersRef.current.push(hubMarker);
+
+        cluster.events.forEach((ev, idx) => {
+          const offset = ringPositions[idx];
+          const targetLngLat = map.unproject([centerPt.x + offset.x, centerPt.y + offset.y]);
+          addSingleEventMarker(ev, [targetLngLat.lng, targetLngLat.lat], 0.88);
+        });
       } else {
         const count = cluster.events.length;
         const baseSize = count >= 50 ? 46 : count >= 10 ? 40 : 35;
@@ -587,7 +700,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         markersRef.current.push(marker);
       }
     }
-  }, [filteredEvents, clusterRadius, eventTypes, popupEvent]);
+  }, [filteredEvents, clusterRadius, clusterRingMode, heatmapOnly, showEventLabels, eventTypes, popupEvent]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -868,8 +981,18 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
         <div className="absolute top-2 inset-x-2 sm:top-3 sm:inset-x-3 z-[550] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-1.5 sm:gap-2 pointer-events-none min-w-0">
           {/* Quick Filter Pills + Advanced Popover Trigger */}
           <div className="pointer-events-auto flex items-center gap-1 sm:gap-1.5 w-full lg:w-auto max-w-full min-w-0 overflow-x-auto no-scrollbar hud-glass-panel rounded-2xl p-1 sm:p-1.5">
-            {QUICK_PRESETS.map((p) => {
-              const active = filters.datePreset === p.id && !isNightFilter;
+            {(restrictedMode
+              ? QUICK_PRESETS.filter((p) => p.id !== 'all')
+              : QUICK_PRESETS
+            ).map((p) => {
+              const effectivePreset =
+                restrictedMode &&
+                filters.datePreset !== '24h' &&
+                filters.datePreset !== '7d' &&
+                filters.datePreset !== '30d'
+                  ? '30d'
+                  : filters.datePreset;
+              const active = effectivePreset === p.id;
               return (
                 <button
                   key={p.id}
@@ -893,24 +1016,6 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               );
             })}
 
-            <button
-              type="button"
-              onClick={() =>
-                onFiltersChange({
-                  ...filters,
-                  timeFrom: isNightFilter ? '00:00' : '22:00',
-                  timeTo: isNightFilter ? '23:59' : '04:00',
-                })
-              }
-              className={`touch-target px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 transition cursor-pointer ${
-                isNightFilter
-                  ? 'bg-amber-400 text-slate-950 shadow-sm'
-                  : 'hover:bg-sky-500/10'
-              }`}
-            >
-              לילה
-            </button>
-
             <div className="w-px h-5 bg-[var(--border-subtle)] mx-0.5 shrink-0" />
 
             <button
@@ -918,21 +1023,25 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               onClick={() => setFiltersOpen((v) => !v)}
               aria-expanded={filtersOpen}
               className={`touch-target px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer ${
-                filtersOpen || activeFilterCount > 0
+                filtersOpen || (!restrictedMode && activeFilterCount > 0)
                   ? 'bg-sky-500/15 text-sky-400 border border-sky-400/40'
                   : 'hover:bg-sky-500/10'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>סינון</span>
-              {activeFilterCount > 0 && (
+              {restrictedMode ? (
+                <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{restrictedMode ? 'קיבוץ נקודות' : 'סינון'}</span>
+              {!restrictedMode && activeFilterCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-sky-500 text-slate-950 text-[10px] font-mono-num font-extrabold">
                   {activeFilterCount}
                 </span>
               )}
             </button>
 
-            {activeFilterCount > 0 && (
+            {!restrictedMode && activeFilterCount > 0 && (
               <button
                 type="button"
                 onClick={handleResetFilters}
@@ -945,13 +1054,13 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
             )}
           </div>
 
-          {/* Map Controls: compact single-row on mobile, full segmented on sm+ */}
-          <div className="pointer-events-auto flex items-center justify-between sm:justify-end gap-1.5 w-full lg:w-auto min-w-0">
+          {/* Map Controls: scrollable compact row on mobile, full segmented on sm+ */}
+          <div className="pointer-events-auto flex items-center justify-start sm:justify-end gap-1 sm:gap-1.5 w-full lg:w-auto max-w-full min-w-0 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
             {/* Mobile single toggle button for Satellite/Street */}
             <button
               type="button"
               onClick={() => setBaseLayer((prev) => (prev === 'satellite' ? 'street' : 'satellite'))}
-              className="sm:hidden touch-target px-2.5 py-1.5 rounded-2xl hud-glass-panel text-[11px] font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="sm:hidden touch-target px-2 py-1 rounded-2xl hud-glass-panel text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
               aria-label={baseLayer === 'satellite' ? 'עבור למפת רחוב' : 'עבור לתצוגת לוויין'}
             >
               {baseLayer === 'satellite' ? (
@@ -991,7 +1100,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               {/* 2.5D / 3D Controls Toggle */}
               <button
                 type="button"
@@ -1006,7 +1115,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 }}
                 aria-expanded={show3DControls}
                 title="בקרת עומק תלת-ממד, סיבוב והטיה"
-                className={`touch-target px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition hud-glass-panel ${
+                className={`touch-target px-2 sm:px-3 py-1 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition hud-glass-panel ${
                   is3D ? 'border-sky-400 text-sky-400' : 'hover:border-sky-400/60'
                 }`}
               >
@@ -1017,10 +1126,16 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               {/* Heatmap Pill */}
               <button
                 type="button"
-                onClick={() => setHeatmapEnabled((v) => !v)}
+                onClick={() => {
+                  setHeatmapEnabled((v) => {
+                    const next = !v;
+                    if (!next) setHeatmapOnly(false);
+                    return next;
+                  });
+                }}
                 aria-pressed={heatmapEnabled}
                 aria-label="מפת חום"
-                className={`touch-target px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition hud-glass-panel ${
+                className={`touch-target px-2 sm:px-3 py-1 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition hud-glass-panel ${
                   heatmapEnabled ? 'border-orange-500 text-orange-400' : 'hover:border-sky-400/60'
                 }`}
               >
@@ -1034,13 +1149,53 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 />
               </button>
 
+              {/* Heatmap Only (Hide Icons) Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setHeatmapOnly((prev) => {
+                    const next = !prev;
+                    if (next) {
+                      setHeatmapEnabled(true);
+                      setPopupEvent(null);
+                      setActiveCluster(null);
+                    }
+                    return next;
+                  });
+                }}
+                aria-pressed={heatmapOnly}
+                aria-label="הצג מפת חום בלבד ללא אייקונים"
+                title="הסתר אייקונים והצג רק מפת חום"
+                className={`touch-target px-2 sm:px-3 py-1 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition hud-glass-panel ${
+                  heatmapOnly ? 'border-orange-500 bg-orange-500/15 text-orange-300' : 'hover:border-sky-400/60'
+                }`}
+              >
+                <EyeOff className={`w-3.5 h-3.5 ${heatmapOnly ? 'text-orange-400' : ''}`} aria-hidden="true" />
+                <span>רק חום</span>
+              </button>
+
+              {/* Show/Hide Event Type Label Above Icons */}
+              <button
+                type="button"
+                onClick={() => setShowEventLabels((v) => !v)}
+                aria-pressed={showEventLabels}
+                aria-label="הצג או הסתר סוג אירוע מעל האייקונים"
+                title="הצג/הסתר סוג אירוע מעל האייקונים"
+                className={`touch-target px-2 sm:px-3 py-1 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition hud-glass-panel ${
+                  showEventLabels ? 'border-sky-400 bg-sky-500/15 text-sky-300' : 'hover:border-sky-400/60'
+                }`}
+              >
+                <Tag className={`w-3.5 h-3.5 ${showEventLabels ? 'text-sky-400' : ''}`} aria-hidden="true" />
+                <span className="hidden sm:inline">סוג אירוע</span>
+              </button>
+
               {/* Recenter Button */}
               <button
                 type="button"
                 onClick={recenterMap}
                 aria-label="מרכז מפה על האירועים"
                 title="מרכז מפה על האירועים"
-                className="touch-target p-2 rounded-2xl hud-glass-panel hover:border-sky-400/60 transition cursor-pointer flex items-center justify-center"
+                className="touch-target p-1.5 sm:p-2 rounded-2xl hud-glass-panel hover:border-sky-400/60 transition cursor-pointer flex items-center justify-center shrink-0"
               >
                 <Crosshair className="w-4 h-4 text-sky-400" aria-hidden="true" />
               </button>
@@ -1050,7 +1205,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 type="button"
                 onClick={() => setFeedOpen((v) => !v)}
                 aria-expanded={feedOpen}
-                className={`touch-target px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1.5 cursor-pointer transition hud-glass-panel ${
+                className={`touch-target px-2 sm:px-3 py-1 sm:py-2 rounded-2xl text-[11px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition hud-glass-panel ${
                   feedOpen ? 'border-sky-400 text-sky-400' : 'hover:border-sky-400/60'
                 }`}
               >
@@ -1063,6 +1218,32 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
             </div>
           </div>
         </div>
+
+        {/* FLOATING HEATMAP SENSITIVITY SLIDER (visible when heatmap is active) */}
+        {(heatmapEnabled || heatmapOnly) && !show3DControls && (
+          <div
+            className="absolute top-[104px] lg:top-[64px] left-2 right-2 sm:right-auto sm:left-3 sm:w-72 z-[540] hud-glass-panel rounded-2xl px-3 py-2 flex items-center gap-2.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Flame className="w-3.5 h-3.5 text-orange-400 shrink-0" aria-hidden="true" />
+            <span className="text-[11px] font-bold whitespace-nowrap shrink-0" style={{ color: 'var(--text-secondary)' }}>
+              רגישות חום:
+            </span>
+            <input
+              type="range"
+              aria-label="סף רגישות מפת חום"
+              min={0.3}
+              max={6.0}
+              step={0.1}
+              value={heatmapSensitivity}
+              onChange={(e) => setHeatmapSensitivity(Number(e.target.value))}
+              className="flex-1 min-w-0 accent-orange-400 cursor-pointer"
+            />
+            <span className="text-[11px] font-mono-num font-extrabold text-orange-400 w-9 text-left shrink-0">
+              {heatmapSensitivity.toFixed(1)}x
+            </span>
+          </div>
+        )}
 
         {/* FLOATING 3D TERRAIN & ROTATION CONTROLS POPOVER */}
         {show3DControls && (
@@ -1095,10 +1276,14 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 type="range"
                 aria-label="עומק תלת מימד"
                 min={1}
-                max={10}
-                step={0.5}
+                max={MAX_TERRAIN_EXAGGERATION}
+                step={0.1}
                 value={terrainExaggeration}
-                onChange={(e) => setTerrainExaggeration(Number(e.target.value))}
+                onChange={(e) =>
+                  setTerrainExaggeration(
+                    Math.min(MAX_TERRAIN_EXAGGERATION, Math.max(1, Number(e.target.value)))
+                  )
+                }
                 className="w-full accent-sky-400 cursor-pointer"
               />
             </div>
@@ -1153,7 +1338,7 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
                 onClick={() => {
                   setBearingAngle(0);
                   setPitchAngle(58);
-                  setTerrainExaggeration(2.6);
+                  setTerrainExaggeration(DEFAULT_TERRAIN_EXAGGERATION);
                   mapRef.current?.easeTo({ bearing: 0, pitch: 58, duration: 400 });
                 }}
                 className="touch-target flex-1 py-1.5 px-2.5 rounded-xl hud-elevated hover:border-sky-400/50 text-xs font-bold cursor-pointer"
@@ -1179,8 +1364,12 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
           >
             <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--border-subtle)' }}>
               <span className="text-xs font-extrabold flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-                סינון טקטי ובקרת שכבות
+                {restrictedMode ? (
+                  <Layers className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                ) : (
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                )}
+                {restrictedMode ? 'בקרת קיבוץ נקודות' : 'סינון טקטי ובקרת שכבות'}
               </span>
               <button
                 type="button"
@@ -1192,122 +1381,148 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="map-date-from" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  מתאריך
-                </label>
-                <input
-                  id="map-date-from"
-                  type="date"
-                  value={filters.dateFrom}
-                  onChange={(e) =>
-                    onFiltersChange({ ...filters, datePreset: 'custom', dateFrom: e.target.value })
-                  }
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
-                />
-              </div>
-              <div>
-                <label htmlFor="map-date-to" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  עד תאריך
-                </label>
-                <input
-                  id="map-date-to"
-                  type="date"
-                  value={filters.dateTo}
-                  onChange={(e) =>
-                    onFiltersChange({ ...filters, datePreset: 'custom', dateTo: e.target.value })
-                  }
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
-                />
-              </div>
-            </div>
+            {!restrictedMode && (
+              <>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="map-date-from" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
+                      מתאריך
+                    </label>
+                    <input
+                      id="map-date-from"
+                      type="date"
+                      value={filters.dateFrom}
+                      onChange={(e) =>
+                        onFiltersChange({ ...filters, datePreset: 'custom', dateFrom: e.target.value })
+                      }
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="map-date-to" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
+                      עד תאריך
+                    </label>
+                    <input
+                      id="map-date-to"
+                      type="date"
+                      value={filters.dateTo}
+                      onChange={(e) =>
+                        onFiltersChange({ ...filters, datePreset: 'custom', dateTo: e.target.value })
+                      }
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
+                    />
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="map-time-from" className="block text-[11px] mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
-                  משעה {crossesMidnight && <span className="text-amber-400">(חוצה חצות)</span>}
-                </label>
-                <input
-                  id="map-time-from"
-                  type="time"
-                  value={filters.timeFrom}
-                  onChange={(e) => onFiltersChange({ ...filters, timeFrom: e.target.value })}
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
-                />
-              </div>
-              <div>
-                <label htmlFor="map-time-to" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  עד שעה
-                </label>
-                <input
-                  id="map-time-to"
-                  type="time"
-                  value={filters.timeTo}
-                  onChange={(e) => onFiltersChange({ ...filters, timeTo: e.target.value })}
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
-                />
-              </div>
-            </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="map-time-from" className="block text-[11px] mb-1 flex items-center gap-1" style={{ color: 'var(--text-muted)' }}>
+                      משעה {crossesMidnight && <span className="text-amber-400">(חוצה חצות)</span>}
+                    </label>
+                    <input
+                      id="map-time-from"
+                      type="time"
+                      value={filters.timeFrom}
+                      onChange={(e) => onFiltersChange({ ...filters, timeFrom: e.target.value })}
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="map-time-to" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
+                      עד שעה
+                    </label>
+                    <input
+                      id="map-time-to"
+                      type="time"
+                      value={filters.timeTo}
+                      onChange={(e) => onFiltersChange({ ...filters, timeTo: e.target.value })}
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs font-mono-num"
+                    />
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label htmlFor="map-event-type" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  סוג אירוע
-                </label>
-                <select
-                  id="map-event-type"
-                  value={filters.eventType}
-                  onChange={(e) => onFiltersChange({ ...filters, eventType: e.target.value })}
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs"
-                >
-                  <option value="">כל סוגי האירועים</option>
-                  {eventTypes.map((t) => (
-                    <option key={t.name} value={t.name}>
-                      {t.icon} {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="map-location" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
-                  מיקום
-                </label>
-                <select
-                  id="map-location"
-                  value={filters.locationName}
-                  onChange={(e) => onFiltersChange({ ...filters, locationName: e.target.value })}
-                  className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs"
-                >
-                  <option value="">כל המיקומים</option>
-                  {locations.map((loc) => (
-                    <option key={`${loc.zone}-${loc.name}`} value={loc.name}>
-                      {loc.name} ({loc.zone})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label htmlFor="map-event-type" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
+                      סוג אירוע
+                    </label>
+                    <select
+                      id="map-event-type"
+                      value={filters.eventType}
+                      onChange={(e) => onFiltersChange({ ...filters, eventType: e.target.value })}
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">כל סוגי האירועים</option>
+                      {eventTypes.map((t) => (
+                        <option key={t.name} value={t.name}>
+                          {t.icon} {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="map-location" className="block text-[11px] mb-1" style={{ color: 'var(--text-muted)' }}>
+                      מיקום
+                    </label>
+                    <select
+                      id="map-location"
+                      value={filters.locationName}
+                      onChange={(e) => onFiltersChange({ ...filters, locationName: e.target.value })}
+                      className="w-full hud-input rounded-xl px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">כל המיקומים</option>
+                      {locations.map((loc) => (
+                        <option key={`${loc.zone}-${loc.name}`} value={loc.name}>
+                          {loc.name} ({loc.zone})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
 
-            {/* Cluster Density Slider */}
-            <div className="pt-2 border-t flex items-center gap-3" style={{ borderColor: 'var(--border-subtle)' }}>
-              <span className="text-xs font-medium flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-secondary)' }}>
-                <Layers className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
-                קיבוץ נקודות:
-              </span>
-              <input
-                type="range"
-                aria-label="צפיפות קיבוץ"
-                min={0}
-                max={120}
-                step={5}
-                value={clusterRadius}
-                onChange={(e) => setClusterRadius(Number(e.target.value))}
-                className="flex-1 accent-sky-400 cursor-pointer"
-              />
-              <span className="text-xs font-mono-num w-11 text-left text-sky-400 font-bold">
-                {clusterRadius === 0 ? 'ללא' : `${clusterRadius}px`}
-              </span>
+            {/* Cluster Density Slider & Ring Option */}
+            <div className={`${restrictedMode ? '' : 'pt-2 border-t '}space-y-2.5`} style={{ borderColor: 'var(--border-subtle)' }}>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-medium flex items-center gap-1.5 shrink-0" style={{ color: 'var(--text-secondary)' }}>
+                  <Layers className="w-3.5 h-3.5 text-sky-400" aria-hidden="true" />
+                  קיבוץ נקודות:
+                </span>
+                <input
+                  type="range"
+                  aria-label="צפיפות קיבוץ"
+                  min={0}
+                  max={120}
+                  step={5}
+                  value={clusterRadius}
+                  onChange={(e) => setClusterRadius(Number(e.target.value))}
+                  className="flex-1 accent-sky-400 cursor-pointer"
+                />
+                <span className="text-xs font-mono-num w-11 text-left text-sky-400 font-bold">
+                  {clusterRadius === 0 ? 'ללא' : `${clusterRadius}px`}
+                </span>
+              </div>
+
+              {clusterRadius > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+                    שלב ביניים בהתקרבות (לפני קיבוץ מלא):
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setClusterRingMode((v) => !v)}
+                    aria-pressed={clusterRingMode}
+                    className={`touch-target px-2.5 py-1 rounded-xl text-[11px] font-bold transition cursor-pointer border ${
+                      clusterRingMode
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                        : 'hud-elevated border-transparent hover:border-sky-400/40'
+                    }`}
+                  >
+                    {clusterRingMode ? 'טבעת אייקונים: פעיל' : 'טבעת אייקונים: כבוי'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1337,24 +1552,26 @@ export const MapInvestigationTab: React.FC<MapInvestigationTabProps> = ({
               </button>
             </div>
 
-            {/* Instant Search inside Feed */}
-            <div className="p-2.5 border-b shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
-              <div className="relative">
-                <Search
-                  aria-hidden="true"
-                  className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                  style={{ color: 'var(--text-muted)' }}
-                />
-                <input
-                  type="text"
-                  aria-label="חיפוש מהיר ביומן"
-                  value={filters.searchText}
-                  onChange={(e) => onFiltersChange({ ...filters, searchText: e.target.value })}
-                  placeholder="חיפוש מהיר (מיקום, מדווח, תיאור)..."
-                  className="w-full hud-input rounded-xl py-1.5 pr-8 pl-3 text-xs"
-                />
+            {/* Instant Search inside Feed (hidden in restricted guard mode) */}
+            {!restrictedMode && (
+              <div className="p-2.5 border-b shrink-0" style={{ borderColor: 'var(--border-subtle)' }}>
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="w-3.5 h-3.5 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                    style={{ color: 'var(--text-muted)' }}
+                  />
+                  <input
+                    type="text"
+                    aria-label="חיפוש מהיר ביומן"
+                    value={filters.searchText}
+                    onChange={(e) => onFiltersChange({ ...filters, searchText: e.target.value })}
+                    placeholder="חיפוש מהיר (מיקום, מדווח, תיאור)..."
+                    className="w-full hud-input rounded-xl py-1.5 pr-8 pl-3 text-xs"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex-1 overflow-y-auto divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
               {filteredEvents.length === 0 ? (

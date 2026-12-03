@@ -118,7 +118,8 @@ export function App() {
 
   const roleLower = (user?.role || '').trim().toLowerCase();
   const isAdmin = ADMIN_ROLES.includes(roleLower);
-  const canViewInvestigation = isAdmin;
+  const canViewMap = true;
+  const canViewTable = isAdmin;
   const canReport = true;
   const roleDisplayLabel = isAdmin ? 'אדמין' : 'מאבטח';
 
@@ -157,11 +158,16 @@ export function App() {
       }
       setSessionToken(token);
       setUser(data.user);
-      setEvents(userIsAdmin ? normalizeEvents(data.events || []) : []);
+      const normalized = normalizeEvents(data.events || []);
+      setEvents(
+        userIsAdmin
+          ? normalized
+          : filterEvents(normalized, { ...DEFAULT_FILTERS, datePreset: '30d' })
+      );
       setLocations(normalizeLocations(data.locations || []));
       setEventTypes(normalizeEventTypes(data.eventTypes || []));
 
-      if (!isRefresh || !userIsAdmin) {
+      if (!isRefresh) {
         setActiveTab('report');
       }
     } catch (err) {
@@ -200,10 +206,16 @@ export function App() {
     setEvents((prev) => [newEvent, ...prev]);
   };
 
-  const filteredEvents = useMemo(
-    () => filterEvents(events, filters),
-    [events, filters]
-  );
+  const filteredEvents = useMemo(() => {
+    if (!isAdmin) {
+      const allowedPreset =
+        filters.datePreset === '24h' || filters.datePreset === '7d' || filters.datePreset === '30d'
+          ? filters.datePreset
+          : '30d';
+      return filterEvents(events, { ...DEFAULT_FILTERS, datePreset: allowedPreset });
+    }
+    return filterEvents(events, filters);
+  }, [events, filters, isAdmin]);
 
   const tabs: { id: TabId; label: string; icon: React.ReactNode; hidden?: boolean }[] = [
     {
@@ -216,13 +228,13 @@ export function App() {
       id: 'map',
       label: 'מפת אירועים ותחקור',
       icon: <MapPin className="w-4 h-4" aria-hidden="true" />,
-      hidden: !canViewInvestigation,
+      hidden: !canViewMap,
     },
     {
       id: 'table',
       label: 'טבלת תחקור וייצוא לאקסל',
       icon: <Table2 className="w-4 h-4" aria-hidden="true" />,
-      hidden: !canViewInvestigation,
+      hidden: !canViewTable,
     },
   ];
 
@@ -371,7 +383,7 @@ export function App() {
           />
         )}
 
-        {activeTab === 'map' && canViewInvestigation && (
+        {activeTab === 'map' && canViewMap && (
           <MapInvestigationTab
             events={events}
             filteredEvents={filteredEvents}
@@ -380,10 +392,11 @@ export function App() {
             eventTypes={eventTypes}
             locations={locations}
             onSelectEvent={setSelectedEvent}
+            restrictedMode={!isAdmin}
           />
         )}
 
-        {activeTab === 'table' && canViewInvestigation && (
+        {activeTab === 'table' && canViewTable && (
           <TableInvestigationTab
             events={events}
             filteredEvents={filteredEvents}
