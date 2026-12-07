@@ -4,7 +4,6 @@ import {
   AlertTriangle,
   Check,
   ChevronDown,
-  Copy,
   Crosshair,
   ExternalLink,
   Film,
@@ -138,7 +137,6 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     response: SubmitEventResponse;
     originalFiles: File[];
   } | null>(null);
-  const [copiedText, setCopiedText] = useState(false);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
 
   // Refs for dropdown dismissal, focus routing, and Leaflet mini-map
@@ -436,8 +434,6 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     }
     try {
       await navigator.clipboard.writeText(text);
-      setCopiedText(true);
-      setTimeout(() => setCopiedText(false), 2500);
       return true;
     } catch {
       return false;
@@ -475,9 +471,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
 
         const [, copied] = await Promise.all([sharePromise, copyPromise]);
         if (!shouldIncludeText && !copied) {
-          setShareNotice(
-            'המדיה שותפה במרוכז. לשליחת סיכום האירוע ללא כפילויות, לחץ על "פתח בווצאפ (טקסט)" או "העתק סיכום".'
-          );
+          setShareNotice('המדיה שותפה במרוכז.');
         }
         return;
       } catch (err) {
@@ -576,7 +570,7 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
 
       onEventCreated(createdEvent);
 
-      const whatsappText = buildWhatsappSummary(createdEvent, res.folderUrl);
+      const whatsappText = buildWhatsappSummary(createdEvent);
       setSubmitResult({
         response: { ...res, whatsappText },
         originalFiles,
@@ -609,10 +603,6 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
     setSubmitResult(null);
     setSubmitError(null);
     setShareNotice(null);
-  };
-
-  const handleCopyWhatsapp = (text: string) => {
-    void copySummaryToClipboard(text);
   };
 
   const quickTypes = useMemo(() => eventTypes.slice(0, 6), [eventTypes]);
@@ -659,54 +649,22 @@ export const ReportFormTab: React.FC<ReportFormTabProps> = ({
             style={{ color: 'var(--text-secondary)' }}
           >
             {shareNotice ||
-              'כשמצורפים מספר קבצי מדיה, הקבצים נשלחים במרוכז ללא כיתוב כדי למנוע שליחה נפרדת וכפולה של הטקסט. לחיצה על כפתור השיתוף תעתיק את הסיכום ללוח להדבקה חד-פעמית.'}
+              'כשמצורפים מספר קבצי מדיה, הקבצים נשלחים במרוכז ללא כיתוב כפול, וסיכום האירוע מועתק אוטומטית ללוח להדבקה חד-פעמית בגוף ההודעה.'}
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2.5">
-          {canShareFiles && (
-            <button
-              type="button"
-              onClick={() => triggerShare(waText, originalFiles, true)}
-              className="touch-target flex-1 min-w-[200px] py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
-            >
-              <Send className="w-4 h-4" aria-hidden="true" />
-              <span>
-                {hasMultipleFiles
-                  ? `שתף מדיה במרוכז בווצאפ (${originalFiles.length})`
-                  : `שתף בווצאפ עם קבצי מדיה (${originalFiles.length})`}
-              </span>
-            </button>
-          )}
-
-          <a
-            href={`https://wa.me/?text=${encodeURIComponent(waText)}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="touch-target flex-1 min-w-[180px] py-3 px-4 rounded-xl bg-emerald-600/90 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition"
-          >
-            <Send className="w-4 h-4" aria-hidden="true" />
-            <span>פתח בווצאפ (טקסט)</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={() => handleCopyWhatsapp(waText)}
-            className="touch-target py-3 px-4 rounded-xl hud-elevated hover:border-sky-400/50 text-sm font-semibold flex items-center gap-2 transition cursor-pointer"
-          >
-            {copiedText ? (
-              <>
-                <Check className="w-4 h-4 text-emerald-400" aria-hidden="true" />
-                <span className="text-emerald-400">הועתק!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="w-4 h-4 text-sky-400" aria-hidden="true" />
-                <span>העתק סיכום לווצאפ</span>
-              </>
-            )}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => triggerShare(waText, originalFiles, true)}
+          className="touch-target w-full py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shadow-lg shadow-emerald-600/20"
+        >
+          <Send className="w-4 h-4" aria-hidden="true" />
+          <span>
+            {canShareFiles
+              ? `שתף בווצאפ (${originalFiles.length} קבצי מדיה)`
+              : 'שתף בווצאפ'}
+          </span>
+        </button>
 
         <div
           className="pt-4 border-t flex flex-wrap items-center justify-between gap-3"

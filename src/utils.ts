@@ -369,7 +369,7 @@ export function filterEvents(events: SecurityEvent[], filters: FilterState): Sec
   });
 }
 
-export function buildWhatsappSummary(ev: SecurityEvent, folderUrl?: string): string {
+export function buildWhatsappSummary(ev: SecurityEvent): string {
   const dateStr = formatDisplayDate(ev.Event_Date);
   const timeStr = ev.Event_Time?.trim() || '';
   const locationStr = ev.Location_Name?.trim() || `${ev.Lat.toFixed(5)}, ${ev.Lng.toFixed(5)}`;
@@ -392,9 +392,6 @@ export function buildWhatsappSummary(ev: SecurityEvent, folderUrl?: string): str
   }
   if (ev.Notes?.trim()) {
     lines.push(`*הערות נוספות:* ${ev.Notes.trim()}`);
-  }
-  if (folderUrl?.trim()) {
-    lines.push('', `*קישור למדיה:* ${folderUrl.trim()}`);
   }
 
   return lines.join('\n');
