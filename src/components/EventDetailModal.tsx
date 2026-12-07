@@ -6,6 +6,7 @@ import {
   Copy,
   Film,
   Image as ImageIcon,
+  Loader2,
   MapPin,
   Maximize2,
   Send,
@@ -15,6 +16,8 @@ import {
 import type { EventTypeItem, MediaItem, SecurityEvent } from '../types';
 import {
   buildWhatsappSummary,
+  canShareFiles,
+  fetchMediaImageFiles,
   formatDisplayDate,
   getEventTypeMeta,
   getMediaImageSources,
@@ -36,6 +39,9 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [preparedFiles, setPreparedFiles] = useState<File[] | null>(null);
+  const [preparingImages, setPreparingImages] = useState(false);
+  const [imageShareNotice, setImageShareNotice] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const pressedOutsideRef = useRef(false);
   const titleId = useId();
@@ -54,6 +60,31 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
         dialog.close();
       }
     }
+  }, [event]);
+
+  useEffect(() => {
+    setPreparedFiles(null);
+    setPreparingImages(false);
+    setImageShareNotice(null);
+
+    if (!event) return;
+    const eventImages = event.Media_JSON.filter((m) => !isVideoMedia(m));
+    if (eventImages.length === 0) return;
+
+    const controller = new AbortController();
+    void fetchMediaImageFiles(eventImages, controller.signal)
+      .then((files) => {
+        if (!controller.signal.aborted) {
+          setPreparedFiles(files);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPreparedFiles([]);
+        }
+      });
+
+    return () => controller.abort();
   }, [event]);
 
   if (!event) {
@@ -84,6 +115,47 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
   const handleWhatsappShare = () => {
     const url = `https://wa.me/?text=${encodeURIComponent(summaryText)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareImagesBatch = async () => {
+    if (images.length === 0) return;
+    setImageShareNotice(null);
+
+    let filesToShare = preparedFiles;
+    let fetchedNow = false;
+
+    if (!filesToShare || filesToShare.length === 0) {
+      setPreparingImages(true);
+      try {
+        filesToShare = await fetchMediaImageFiles(images);
+        setPreparedFiles(filesToShare);
+        fetchedNow = true;
+      } finally {
+        setPreparingImages(false);
+      }
+    }
+
+    if (filesToShare.length === 0) {
+      setImageShareNotice('לא ניתן היה לטעון את התמונות לשיתוף ישיר מהמכשיר.');
+      return;
+    }
+
+    if (!canShareFiles(filesToShare)) {
+      setImageShareNotice('הדפדפן במכשיר זה אינו תומך בשיתוף קבצי תמונה ישירות.');
+      return;
+    }
+
+    try {
+      await navigator.share({ files: filesToShare });
+    } catch (err) {
+      const errorName = (err as Error)?.name;
+      if (errorName === 'AbortError') return;
+      if (fetchedNow && errorName === 'NotAllowedError') {
+        setImageShareNotice('התמונות מוכנות — לחץ שוב על "שתף תמונות במרוכז" לשליחה.');
+        return;
+      }
+      setImageShareNotice('לא ניתן לפתוח את חלון השיתוף במכשיר זה.');
+    }
   };
 
   const getImageThumb = (m: MediaItem) => getMediaImageSources(m)[0] || '';
@@ -338,6 +410,15 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
           )}
         </div>
 
+        {imageShareNotice && (
+          <div
+            className="mx-4 sm:mx-5 mb-2 hud-elevated rounded-xl border border-sky-400/35 px-3.5 py-2 text-xs leading-relaxed shrink-0"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            {imageShareNotice}
+          </div>
+        )}
+
         {/* Footer Quick Actions */}
         <div
           className="px-4 sm:px-5 py-3.5 pb-safe border-t flex flex-wrap items-center gap-2 justify-between shrink-0"
@@ -370,6 +451,26 @@ export const EventDetailModal: React.FC<EventDetailModalProps> = ({
               <Send className="w-4 h-4" aria-hidden="true" />
               <span>שלח שוב בווצאפ</span>
             </button>
+
+            {images.length > 0 && (
+              <button
+                type="button"
+                disabled={preparingImages}
+                onClick={handleShareImagesBatch}
+                className="touch-target px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-slate-950 text-xs sm:text-sm font-extrabold flex items-center gap-2 transition cursor-pointer shadow-lg shadow-sky-500/20"
+              >
+                {preparingImages ? (
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <ImageIcon className="w-4 h-4" aria-hidden="true" />
+                )}
+                <span>
+                  {preparingImages
+                    ? 'מכין תמונות...'
+                    : `שתף תמונות במרוכז (${images.length})`}
+                </span>
+              </button>
+            )}
           </div>
 
           <button

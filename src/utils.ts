@@ -288,6 +288,83 @@ export function isVideoMedia(media: MediaItem): boolean {
   return false;
 }
 
+export function canShareFiles(files: File[]): boolean {
+  if (
+    files.length === 0 ||
+    typeof navigator === 'undefined' ||
+    typeof navigator.share !== 'function' ||
+    typeof navigator.canShare !== 'function'
+  ) {
+    return false;
+  }
+  try {
+    return navigator.canShare({ files });
+  } catch {
+    return false;
+  }
+}
+
+function mimeToExt(mimeType: string): string {
+  if (mimeType.includes('png')) return 'png';
+  if (mimeType.includes('webp')) return 'webp';
+  if (mimeType.includes('gif')) return 'gif';
+  return 'jpg';
+}
+
+function buildImageFileName(media: MediaItem, index: number, mimeType: string): string {
+  const rawName = (media.name || '').trim();
+  if (rawName && /\.(jpe?g|png|webp|gif|heic)$/i.test(rawName)) {
+    return rawName;
+  }
+  const base = rawName ? rawName.replace(/\.[^.]+$/, '') : `event-image-${index + 1}`;
+  return `${base}.${mimeToExt(mimeType)}`;
+}
+
+async function fetchSingleMediaImageFile(
+  media: MediaItem,
+  index: number,
+  signal?: AbortSignal
+): Promise<File | null> {
+  const fileId = extractDriveFileId(media);
+  const candidates = [
+    ...(fileId ? [`/.netlify/functions/media?id=${encodeURIComponent(fileId)}`] : []),
+    ...getMediaImageSources(media),
+  ];
+
+  for (const url of candidates) {
+    if (signal?.aborted) return null;
+    try {
+      const res = await fetch(url, {
+        signal,
+        mode: 'cors',
+        referrerPolicy: 'no-referrer',
+      });
+      if (!res.ok) continue;
+
+      const blob = await res.blob();
+      if (blob.size === 0) continue;
+      if (blob.type && !blob.type.startsWith('image/')) continue;
+
+      const mimeType = blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
+      const fileName = buildImageFileName(media, index, mimeType);
+      return new File([blob], fileName, { type: mimeType });
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError') return null;
+    }
+  }
+  return null;
+}
+
+export async function fetchMediaImageFiles(
+  images: MediaItem[],
+  signal?: AbortSignal
+): Promise<File[]> {
+  const results = await Promise.all(
+    images.map((media, idx) => fetchSingleMediaImageFile(media, idx, signal))
+  );
+  return results.filter((f): f is File => f !== null);
+}
+
 function timeToMinutes(hhmm: string): number {
   const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
